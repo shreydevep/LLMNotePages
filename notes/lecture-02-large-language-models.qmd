@@ -1,0 +1,413 @@
+---
+title: "Lecture 2 — Large Language Models"
+subtitle: "Independent notes on Stanford CME295, Autumn 2026"
+date: 2026-10-09
+---
+
+::: {.callout-note}
+## Source
+
+Public lecture by Afshine Amidi and Shervine Amidi, Stanford CME 295, Autumn 2026.
+
+- Video: [Lecture 2 — Large Language Models](https://www.youtube.com/watch?v=GaIeu3npx04) (about 1 hour 43 minutes, published 9 October 2026)
+- Slides: [fall26-cme295-lecture2.pdf](https://cme295.stanford.edu/slides/fall26-cme295-lecture2.pdf)
+- Syllabus: [cme295.stanford.edu/syllabus](https://cme295.stanford.edu/syllabus/)
+
+These notes are not a transcript and are not affiliated with Stanford. Equations below are the standard formulations the lecture points at, written out so they can be checked. Chapter times are the public chapter list on the video.
+:::
+
+The lecture moves from the Transformer families in Lecture 1 to the design choices that show up in current large language models: a decoder-only backbone, a compute-optimal tradeoff between parameters and tokens, sparse expert routing, and a short list of architecture defaults (RoPE, local attention, grouped-query attention, pre-norm, RMSNorm). The last part is how a trained model turns logits into text.
+
+```{mermaid}
+flowchart TD
+  fam[Model families] --> scale[Scaling laws]
+  scale --> llm[What LLM means here]
+  llm --> moe[Expert routing]
+  moe --> arch[RoPE, SWA, GQA, norms]
+  arch --> dec[Next-token decoding]
+  dec --> use[Prompting and reasoning]
+```
+
+## Model families {#families}
+
+Attention, by itself, does not know order. The lecture starts from that fact and then separates three ways of stacking attention.
+
+| Family | Attention | Typical job | Example |
+| --- | --- | --- | --- |
+| Encoder-only | Bidirectional | Read the whole sequence, then classify or retrieve | BERT |
+| Decoder-only | Causal: token $t$ sees only positions $\le t$ | Next-token prediction | GPT |
+| Encoder-decoder | Bidirectional encoder, causal decoder, cross-attention | Conditional generation | Original Transformer, T5 |
+
+[0:04:47 BERT](https://www.youtube.com/watch?v=GaIeu3npx04&t=287s) · [0:13:47 GPT](https://www.youtube.com/watch?v=GaIeu3npx04&t=827s) · [0:16:10 which family](https://www.youtube.com/watch?v=GaIeu3npx04&t=970s)
+
+A decoder-only block, which is the backbone the lecture says current LLMs use, is a causal attention layer plus a feed-forward layer (or a mixture of experts in its place), each wrapped in a residual connection:
+
+$$
+\begin{aligned}
+h' &= x + \mathrm{Attn}\big(\mathrm{Norm}(x)\big) \\
+y &= h' + \mathrm{FFN}\big(\mathrm{Norm}(h')\big)
+\end{aligned}
+$$
+
+The causal mask is what makes the second term a next-token model rather than a model that can see the answer. For scores $s_{ij} = q_i k_j^\top / \sqrt{d}$:
+
+$$
+M_{ij} =
+\begin{cases}
+0 & j \le i \\
+-\infty & j > i
+\end{cases}
+\qquad
+\alpha_{ij} = \mathrm{softmax}(s_{ij} + M_{ij})
+$$
+
+**Encoder-only, as BERT.** The slides use BERT (Devlin et al., 2018) as the encoder-only case. Pre-training has two proxy tasks: masked language modeling (hide tokens, predict them from both directions) and next-sentence prediction (does sentence B follow sentence A?). The end task is a second step, finetuning a projection of the encoded embedding. The slide's own pros and cons: performance is good, and finetuning does not need much labeled data; finetuning is required, and the setup is not suited to open-ended generation. The deck marks that last limit as something Lecture 8 comes back to.
+
+**Decoder-only, as GPT.** GPT (Radford et al., 2018) predicts one next token at a time, starting from a beginning-of-sequence token. Input and output both use causal attention. An encoder-decoder still uses bidirectional attention on the input and causal attention on the output. The lecture's examples of the decoder-only family are the GPT series, Gemma, DeepSeek, Qwen, GLM, and Kimi.
+
+The practical conclusion is that once the training task is "predict the next token," the encoder and the cross-attention block can be dropped. What remains is repeated causal attention and a wide feed-forward layer, where most of the compute sits.
+
+## Scaling laws {#scaling}
+
+[0:19:23](https://www.youtube.com/watch?v=GaIeu3npx04&t=1163s). Given a fixed training budget, should the next GPU-hour buy more parameters or more tokens?
+
+The slides start with Kaplan et al. (2020): loss improves as models get bigger and as they see more data, and bigger models are more sample-efficient (they need fewer tokens to reach a given loss). A notation slide separates the two units people mix up. FLOPs is a count of floating-point operations. FLOPS, or FLOP/s, is a rate.
+
+The compute-optimal allocation is Hoffmann et al. (2022), which the lecture calls the Chinchilla law. The slide draws a **×20** from parameters to tokens. Rows from the table on that slide:
+
+| Parameters | Tokens at the compute-optimal point on the slide |
+| --- | --- |
+| 1 billion | 20.2 billion |
+| 67 billion | 1.5 trillion |
+| 280 billion | 5.9 trillion |
+
+So a 67B model is paired with about 1.5T tokens, not with "as many tokens as you can find." A model that is huge relative to its token count is under-trained for that compute budget. In the lecture itself, the speaker illustrates the same paper with a compute-matched comparison: a model around 70B parameters, trained on about 1.4 trillion tokens, beat a larger model (described as on the order of 200B) trained on fewer tokens. Those spoken figures are the same neighborhood as the 67B / 1.5T row, not a second result.
+
+The loss is cross-entropy on next-token prediction. A student question in the lecture confirms that, and the speaker agrees. Training-optimal is not serving-optimal: if the model will be called many times, a smaller model can still be the right choice. The lecture flags that and leaves it aside.
+
+On data quality, the spoken answer in this lecture is narrower than a rule: for **pre-training**, the lecturer says size mattered more than quality in the results they were discussing, and that quality matters more in later training stages. That sentence is not on the slides.
+
+## What "large language model" means here {#definition}
+
+[0:26:49](https://www.youtube.com/watch?v=GaIeu3npx04&t=1609s). The lecture splits the name in two.
+
+A **language model** assigns probabilities to token sequences. Under the usual left-to-right factorization:
+
+$$
+P(x_1, \ldots, x_T) = \prod_{t=1}^{T} P(x_t \mid x_{<t})
+$$
+
+It is **large** on three axes at once: parameter count (billions, and in current systems up to the trillions), training tokens (hundreds of billions, now tens of trillions), and the GPU budget required to train it.
+
+The architecture the lecture treats as the current default is the decoder-only Transformer: learned token embeddings, causal multi-head attention, a feed-forward network, and a linear head back to the vocabulary. The rest of the lecture is about replacing or tightening pieces of that default so the model can be larger without paying the full cost on every token.
+
+## Mixture of experts {#moe}
+
+[0:29:05 overview](https://www.youtube.com/watch?v=GaIeu3npx04&t=1745s) · [0:33:11 in LLMs](https://www.youtube.com/watch?v=GaIeu3npx04&t=1991s) · [0:36:03 load balancing](https://www.youtube.com/watch?v=GaIeu3npx04&t=2163s)
+
+A dense forward pass uses every weight for every token. The lecture's question is whether that is necessary. A mixture of experts (MoE) keeps a large set of feed-forward networks and a router that decides which of them should run.
+
+```{mermaid}
+flowchart TD
+  x[Token vector x] --> g[Router G]
+  g --> k[Top-k expert indices]
+  x --> e1[Expert 1]
+  x --> e2[Expert 2]
+  x --> en[Expert N]
+  k --> mix[Weighted sum of the selected experts]
+  e1 --> mix
+  e2 --> mix
+  en --> mix
+  mix --> y[Output y]
+```
+
+**Dense MoE.** Every expert runs. The router only changes the weights. The lecture marks this as the wrong tool for LLMs, because the parameter cost is still paid in full:
+
+$$
+y = \sum_{i=1}^{N} G(x)_i \, E_i(x)
+$$
+
+**Sparse MoE.** The router selects a top-$k$ set $\mathcal{S}(x)$ and the other experts are skipped (Shazeer et al., 2017; the LLM form in Fedus et al., 2021):
+
+$$
+y = \sum_{i \in \mathcal{S}(x)} G(x)_i \, E_i(x)
+$$
+
+Routing is per token, not per sequence. $k = 1$ is the Switch Transformer case. $k > 1$ is what the lecture says current fine-grained MoEs use. Implementations usually renormalize the selected gate weights so they sum to 1. The notebook does that.
+
+### Routing collapse
+
+If the router always prefers the same expert, the others stop receiving gradient and the "mixture" is a single feed-forward network with extra dead weight. The lecture calls this routing collapse.
+
+The remedy it points to is the auxiliary load-balancing loss in Switch Transformers. Let $f_i$ be the fraction of tokens in the batch dispatched to expert $i$, and let $P_i$ be the mean router probability for expert $i$. With $N$ experts:
+
+$$
+\mathcal{L}_{\mathrm{aux}} = N \sum_{i=1}^{N} f_i P_i
+$$
+
+The product $f_i P_i$ is smallest, for a fixed marginal, when tokens and probability mass are spread out. A uniform router gives $\mathcal{L}_{\mathrm{aux}} = 1$. A collapsed router gives a larger value. The training loss is the next-token loss plus a scaled copy of $\mathcal{L}_{\mathrm{aux}}$. The scale is a hyperparameter; the lecture does not fix a number.
+
+### Shared experts and fine-grained experts
+
+Later MoE language models, which the lecture cites through DeepSeekMoE (Dai et al., 2024) and Mixtral (Jiang et al., 2024), change the sparse layer in two ways:
+
+- **Fine-grained experts, with $k > 1$.** Many small experts instead of a few large ones, so a token can mix specializations.
+- **Shared experts.** One or more experts run on every token. They are the place to keep knowledge that would otherwise be copied into many routed experts.
+
+The lecture slides show a snapshot, dated 27 September 2026 in the deck, of three open models. Treat the counts as what the lecture displayed, not as a live leaderboard:
+
+| Model | Total experts | Routed per token | Shared | Size on the slide |
+| --- | ---: | ---: | ---: | ---: |
+| MiMo-V2.6 Pro | 384 | 8 | none listed | 1.02T |
+| GLM-5 | 256 | 8 | 1 | 744B |
+| DeepSeek-V4.1-Flash | 384 | 6 | 1 | 552B |
+
+Active parameters per token are much smaller than the total size. That is the point of the sparse layer: capacity grows with the expert pool, while the forward pass only pays for the experts the router picked, plus any shared expert.
+
+## Position {#position}
+
+[0:45:36](https://www.youtube.com/watch?v=GaIeu3npx04&t=2736s). A token vector has no order in it. Attention compares vectors; it does not know that "reading" came after "teddy." The lecture walks through four fixes, and argues that the one that matters is relative position inside the attention score, not an absolute tag glued onto the embedding.
+
+**Learned absolute embeddings.** Add a vector $p_m$ to the token embedding at position $m$. Simple, and unable to represent a position past the length it was trained on without new vectors.
+
+**Hardcoded absolute embeddings** (Vaswani et al., 2017). Fix the values, so length is not a learned table:
+
+$$
+\begin{aligned}
+\mathrm{PE}_{m,2i} &= \sin\!\left(m / 10000^{2i/d}\right) \\
+\mathrm{PE}_{m,2i+1} &= \cos\!\left(m / 10000^{2i/d}\right)
+\end{aligned}
+$$
+
+Different dimensions oscillate at different frequencies, which is why the slides use a clock metaphor (hour, minute, second). This extends to any length. It still encodes an absolute index. The lecture's next move is that attention mostly needs the *gap* between two positions.
+
+**Bias on the score, instead of on the vector.**
+
+- T5 adds a learned bias per head, looked up from the relative distance.
+- ALiBi (Press et al., 2021) adds a deterministic linear penalty. The lecture's description: linear in distance, not learned, and not bounded.
+
+**RoPE, the default the lecture says you will actually see** ([1:01:58](https://www.youtube.com/watch?v=GaIeu3npx04&t=3718s); Su et al., 2021). Rotate the query and the key by an angle proportional to their positions. In 2D, with row vectors:
+
+$$
+R_{\theta,m} =
+\begin{pmatrix}
+\cos(m\theta) & -\sin(m\theta) \\
+\sin(m\theta) & \cos(m\theta)
+\end{pmatrix}
+\qquad
+q_m = q \, R_{\theta,m}^{\top}
+\qquad
+k_n = k \, R_{\theta,n}^{\top}
+$$
+
+The useful identity is that the score depends on the gap $n - m$, not on $m$ and $n$ separately. With $q = x_m W_q$ and $k = x_n W_k$:
+
+$$
+q_m k_n^{\top} = x_m W_q \, R_{\theta,\, n-m} \, W_k^{\top} x_n^{\top}
+$$
+
+For $d > 2$, the same 2×2 rotation is applied to each pair of coordinates, with a different frequency $\theta_i$ per pair. The lecture also notes that the attention weight has a long-term decay in the relative distance: far-apart positions are not given a large score for free. That decay is a property of the rotation, not an extra mask.
+
+The notebook checks the 2D identity numerically. If that check fails, the transpose convention is wrong; the slide form above is the one to match.
+
+## Sliding-window attention {#swa}
+
+[1:09:28](https://www.youtube.com/watch?v=GaIeu3npx04&t=4168s). Full causal attention is $O(T^2)$ in the sequence length. The slides get there through Longformer (Beltagy et al., 2020): most tokens attend locally, and a few tokens (the diagram uses `[CLS]`) attend globally. Sliding-window attention is the local piece of that pattern. The lecture then shows it in Mistral 7B, and notes that some models interleave local layers with global layers.
+
+Sliding-window attention keeps the causal mask and also drops keys farther than $w$ positions back:
+
+$$
+M_{ij} =
+\begin{cases}
+0 & 0 \le i - j < w \\
+-\infty & \text{otherwise}
+\end{cases}
+$$
+
+One layer only sees a window. A stack of $L$ layers can still reach a token about $L(w-1)$ steps away, because each layer reads the previous layer's already-mixed states. The slide makes the same point by analogy with a convolutional receptive field: local does not mean the deep stack is blind to distant tokens. It does mean you only pay for a window at each layer.
+
+## Grouped-query attention {#gqa}
+
+[1:13:15](https://www.youtube.com/watch?v=GaIeu3npx04&t=4395s). During generation the cache that hurts is the key/value cache: every new token must be compared with keys already produced. Multi-head attention stores a separate key and value projection per head. Grouped-query attention (Ainslie et al., 2023) keeps many query heads but fewer key/value heads. Queries in a group share one $W_K$ and one $W_V$.
+
+$$
+n_q = g \cdot n_{kv}
+$$
+
+Multi-query attention is the extreme $n_{kv} = 1$: one key/value pair for every query head. The lecture's memory point is narrower than "attention is expensive." Keys and values are what must stay resident to predict the next token, so sharing them is the lever. It treats GQA, not full multi-head and not pure multi-query, as the usual choice in current open models.
+
+| Pattern | Queries | Keys and values |
+| --- | --- | --- |
+| Multi-head | $n$ heads | $n$ pairs, one per query head |
+| Grouped-query | $n$ heads | $n/g$ pairs, shared inside a group |
+| Multi-query | $n$ heads | one pair for every query head |
+
+## Pre-norm and RMSNorm {#norms}
+
+[1:18:13 pre-norm](https://www.youtube.com/watch?v=GaIeu3npx04&t=4693s) · [1:19:41 RMSNorm](https://www.youtube.com/watch?v=GaIeu3npx04&t=4781s)
+
+The original Transformer normalizes *after* the residual add (post-norm). The lecture cites Xiong et al. (2020) for the comparison:
+
+$$
+y = \mathrm{Norm}\big(x + \mathrm{Sublayer}(x)\big)
+$$
+
+The residual path is then inside the normalization, which the lecture describes as getting in the way of gradient flow. Current models normalize *before* the sublayer (pre-norm), so the residual add is a clean skip:
+
+$$
+y = x + \mathrm{Sublayer}\big(\mathrm{Norm}(x)\big)
+$$
+
+The normalization itself is also lighter. LayerNorm recenters and rescales, with a learned scale $\gamma$ and shift $\beta$:
+
+$$
+\mathrm{LayerNorm}(x) = \gamma \odot \frac{x - \mu(x)}{\sqrt{\sigma^2(x) + \varepsilon}} + \beta
+$$
+
+RMSNorm (Zhang and Sennrich, 2019) drops the recenter and the shift. Only the root-mean-square scale remains, plus one learned vector $\gamma$:
+
+$$
+\mathrm{RMS}(x) = \sqrt{\frac{1}{d}\sum_{i=1}^{d} x_i^2 + \varepsilon}
+\qquad
+\mathrm{RMSNorm}(x) = \gamma \odot \frac{x}{\mathrm{RMS}(x)}
+$$
+
+The lecture's summary of the normalization change is short: post-norm with LayerNorm before, pre-norm with RMSNorm now.
+
+## Next-token prediction and decoding {#decoding}
+
+[1:21:09](https://www.youtube.com/watch?v=GaIeu3npx04&t=4869s). After the last block, a linear map produces one logit per vocabulary item. Training minimizes cross-entropy against the true next token:
+
+$$
+P(x_t \mid x_{<t}) = \mathrm{softmax}(W h_t)_ {x_t}
+\qquad
+\mathcal{L} = -\sum_t \log P(x_t \mid x_{<t})
+$$
+
+At inference the same distribution is a policy for choosing a token. The slides go through four ideas, in order.
+
+```{mermaid}
+flowchart LR
+  logits[Logits] --> greedy[Greedy: argmax]
+  logits --> beam[Beam: keep k paths]
+  logits --> sample[Sample]
+  sample --> topk[Top-k]
+  sample --> topp[Top-p]
+  sample --> temp[Temperature]
+  logits --> guided[Guided: mask invalid tokens]
+```
+
+**Greedy.** Take $\arg\max_v P(v)$. The slide's objection: a local optimum is not a global optimum. The first token that looks best can trap the rest of the sentence.
+
+**Beam search.** Keep the $k$ partial sequences with the highest running score, expand each, and keep the best $k$ again, until an end-of-sequence token. The slide's objection: more computation, and the outputs still lack variety. Every user who asks "how are you?" can get the same reply.
+
+**Sampling.** Draw the next token from $P(v)$, instead of taking the mode. Two restrictions keep the draw off the long tail:
+
+| Rule | What is drawn | Knob |
+| --- | --- | --- |
+| Top-$k$ | Sample only inside the $k$ largest logits | $k$ |
+| Top-$p$ (nucleus) | Smallest set of tokens whose probabilities sum to at least $p$, then sample inside it | $p$ |
+| Temperature | Rescale the logits before the softmax | $\tau$ |
+
+Temperature does not change the identity of the mode. It changes how much mass sits on the tail:
+
+$$
+P_\tau(v) = \frac{\exp(\ell_v / \tau)}{\sum_u \exp(\ell_u / \tau)}
+$$
+
+Small $\tau$ piles mass on the mode. Large $\tau$ flattens the distribution. The identity of the mode does not change.
+
+### Temperature 0 is not a determinism proof
+
+The lecture's slide is titled "LLM determinism is hard," and it cites He et al. (2025), *Defeating Nondeterminism in LLM Inference*. At $\tau \to 0$ the math is greedy, and every weight is fixed, so a single forward pass looks deterministic. In an inference engine the request is batched with other requests. Floating-point addition is not associative, and some kernels are not batch-invariant: the numeric result can depend on which other sequences shared the batch. A temperature of 0 can still return different tokens across calls. That is a systems fact, not a sampling fact. The notebook cannot reproduce a batched GPU kernel. It only shows the temperature formula, and a toy beam search.
+
+### Guided decoding
+
+The motivation on the slides is a prompt that says "answer in JSON" and a model that does not. Guided decoding does not hope. At each step it masks every token that would make the partial output invalid for the grammar, then samples or takes the argmax only among what remains. For a JSON object, after `[BOS]` the only legal continuation may be `{`, and after `{` the only legal continuations are the keys the schema allows. Asking for a format in the prompt is not the same operation.
+
+## Context, prompting, and reasoning {#use}
+
+[1:35:22 prompting](https://www.youtube.com/watch?v=GaIeu3npx04&t=5722s) · [1:38:38 context rot](https://www.youtube.com/watch?v=GaIeu3npx04&t=5918s) · [1:41:42 chain of thought](https://www.youtube.com/watch?v=GaIeu3npx04&t=6102s)
+
+The lecture separates two lengths. Context length is the input the model can read. Output length is how many tokens it is allowed to write. A snapshot on the slides, taken from vendor API pages on 29 September 2026, puts context length on the order of 1M tokens and output length on the order of 100k, with a note that output length may be heading toward 1M.
+
+The mental model on the slide, credited to the course study guide: about 0.75 words per token, a US letter page of 12pt text is about 400 words, so about 500 tokens per page. The orders of magnitude they attach to that: 10,000 tokens is a technical report, 100,000 tokens is a book, 1,000,000 tokens is an encyclopedia.
+
+### In-context learning
+
+Brown et al. (2020), which the slides use for this section. A frozen model is pointed at a task by more tokens in the same left-to-right product.
+
+- Zero-shot: the question alone.
+- Few-shot: a handful of question/answer pairs, then the question.
+
+The slide's discussion of few-shot: generally better, and it costs effort to write the examples, plus extra compute, cost, and latency at inference.
+
+### Context rot
+
+A longer window does not mean every token in the window is used. The slides cite Hong et al. (2025), *Context Rot*, and show a needle-in-a-haystack plot (Kamradt, 2023): a fact buried in a long prompt is not retrieved equally at every position. The question on the slide is "are more tokens always better?" The answer they want is no.
+
+### Chain of thought and self-consistency
+
+Chain of thought (Wei et al., 2022) asks the model to emit intermediate steps before the answer, so later tokens are conditioned on that reasoning. It is still next-token prediction. The slide lists two consequences: the trace is interpretable, and the extra tokens raise cost and latency.
+
+Self-consistency (Wang et al., 2022) samples several of those traces and aggregates the answers. The slide's example is three reasoning paths for the same question, two of which conclude 5, and the aggregate is 5. The tradeoff is the same one as few-shot: better performance, more compute.
+
+## What the lecture says is now common
+
+Pulled from the lecturer's own summary, not from a survey:
+
+- Decoder-only Transformer.
+- Sparse MoE, often with fine-grained experts, top-$k > 1$, and a shared expert.
+- RoPE for position.
+- Sliding-window (local) attention, grouped-query attention.
+- Pre-norm and RMSNorm.
+- Next-token cross-entropy. Decode by greedy, beam, or sampling (temperature, top-$k$, top-$p$), with guided decoding when the output must match a grammar. $\tau = 0$ is not a pure function of the weights in a real serving stack (He et al., 2025).
+- A long context is not free: few-shot examples and chain-of-thought traces spend it, and context rot says the extra tokens are not uniformly useful.
+
+## Run the formulas {#colab}
+
+The derivations above are checked by a short Python notebook. It uses only the standard library, so Colab can open it with no install cell.
+
+```{=html}
+<p><a href="https://colab.research.google.com/github/shreydevep/LLMNotePages/blob/main/notebooks/lecture-02-mechanisms.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></a></p>
+```
+
+Local file: [notebooks/lecture-02-mechanisms.ipynb](../notebooks/lecture-02-mechanisms.ipynb).
+
+The badge works only after this project is the root of a **public** GitHub repo named `LLMNotePages` under `shreydevep`. Colab reads the notebook from GitHub. It does not read the GitHub Pages HTML, and the notebook cannot be framed inside this page.
+
+The same RMSNorm definition, in the form the notebook tests:
+
+```python
+def rmsnorm(x, gamma, eps=1e-6):
+    rms = (sum(v * v for v in x) / len(x) + eps) ** 0.5
+    return [gamma[i] * x[i] / rms for i in range(len(x))]
+```
+
+## References
+
+The lecture cites these. They are the right place to check a formula that these notes only sketch.
+
+- Vaswani et al., 2017. Attention Is All You Need. Absolute sinusoidal positions, and the original post-norm block.
+- Devlin et al., 2018. BERT. Encoder-only, masked language modeling, next-sentence prediction. The slide uses this year.
+- Radford et al., 2018. Improving Language Understanding by Generative Pre-Training. The GPT decoder-only setup.
+- Kaplan et al., 2020. Scaling Laws for Neural Language Models.
+- Hoffmann et al., 2022. Training Compute-Optimal Large Language Models. The Chinchilla token-to-parameter tradeoff.
+- Raffel et al., 2020. Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer. T5 relative bias. The slide dates a later edition 2023.
+- Press et al., 2021. Train Short, Test Long. ALiBi.
+- Su et al., 2021. RoFormer: Enhanced Transformer with Rotary Position Embedding.
+- Beltagy et al., 2020. Longformer. Local plus global attention.
+- Shazeer et al., 2017. Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer.
+- Fedus et al., 2021. Switch Transformers. Top-1 routing and the load-balancing loss.
+- Jiang et al., 2024. Mixtral of Experts.
+- Dai et al., 2024. DeepSeekMoE. Shared experts and fine-grained experts.
+- Xiong et al., 2020. On Layer Normalization in the Transformer Architecture. Pre-norm versus post-norm.
+- Ba et al., 2016. Layer Normalization.
+- Zhang and Sennrich, 2019. Root Mean Square Layer Normalization.
+- Ainslie et al., 2023. GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints.
+- He et al., 2025. Defeating Nondeterminism in LLM Inference. The slide's citation for why greedy decoding still moves.
+- Brown et al., 2020. Language Models are Few-Shot Learners.
+- Hong et al., 2025. Context Rot. Kamradt, 2023, is the needle-in-a-haystack figure the slides show beside it.
+- Wei et al., 2022. Chain-of-Thought Prompting Elicits Reasoning in Large Language Models.
+- Wang et al., 2022. Self-Consistency Improves Chain of Thought Reasoning in Language Models.
+- Amidi and Amidi, 2024. *Super Study Guide: Transformers & Large Language Models.* Several figures in the lecture slides are adapted from this guide.

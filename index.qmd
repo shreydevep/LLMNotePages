@@ -1,0 +1,18 @@
+---
+title: "LLM Note Pages"
+---
+
+Study notes that can hold a formula, a diagram, a short program, and a notebook you can run in Colab. The site is static. Colab is a launch link, not a kernel inside the page.
+
+## Notes
+
+- [Lecture 2 — Large Language Models](notes/lecture-02-large-language-models.qmd). Independent notes on the public Stanford CME295 lecture (Autumn 2026): model families, scaling, mixture of experts, RoPE, sliding-window and grouped-query attention, normalization, and decoding.
+
+## What a page can contain
+
+| Kind | How it is written |
+| --- | --- |
+| Math | LaTeX between `$` or `$$` |
+| Code | Fenced blocks, plus a notebook under `notebooks/` |
+| Diagrams | A `mermaid` cell |
+| Colab | An Open in Colab badge once the notebook is in a public GitHub repo |

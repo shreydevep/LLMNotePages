@@ -1,0 +1,44 @@
+project:
+  type: website
+  output-dir: _site
+  render:
+    - index.qmd
+    - notes/lecture-02-large-language-models.qmd
+  resources:
+    - notebooks/lecture-02-mechanisms.ipynb
+
+execute:
+  enabled: false
+
+website:
+  title: "LLM Note Pages"
+  description: "Study notes with math, code, and diagrams. Independent of the courses they summarize."
+  site-url: https://shreydevep.github.io/LLMNotePages
+  repo-url: https://github.com/shreydevep/LLMNotePages
+  repo-actions: [edit, issue]
+  navbar:
+    left:
+      - href: index.qmd
+        text: Home
+      - href: notes/lecture-02-large-language-models.qmd
+        text: Lecture 2
+    right:
+      - href: notebooks/lecture-02-mechanisms.ipynb
+        text: Colab notebook
+  page-footer:
+    left: "Independent study notes. Not affiliated with Stanford University."
+    right: "Hosted on GitHub Pages."
+
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-copy: true
+    code-overflow: wrap
+    html-math-method: mathjax
+    mermaid:
+      theme: neutral
+    link-external-newwindow: true
+    citations-hover: true
