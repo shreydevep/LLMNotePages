@@ -174,6 +174,45 @@ $$
 
 For a one-hot target, mean squared error $(1 - q_y)^2$ is bounded between $0$ and $1$: a model that assigns $q_y = 0.05$ suffers almost the same squared error ($0.90$) as one that assigns $q_y = 0.001$ ($0.998$), and its gradient with respect to the logit *vanishes* as the softmax saturates ($q_y(1 - q_y) \to 0$). Cross-entropy cancels the softmax derivative and leaves a clean linear error signal $q_i - p_i$ (derived below).
 
+## Intuition: the codebook analogy {#analogy}
+
+If the logarithms still feel abstract, think of **playing 20 Questions** (or designing a binary codebook) to guess daily weather messages from a friend. Common events deserve **short** codes; rare events get **long** codes.
+
+Every term in the cross-entropy equations maps directly to a concrete number of bits (yes/no questions):
+
+- **True distribution $p$**: how often each weather report actually happens.
+- **Model distribution $q$**: how often *you believe* each weather report happens.
+- **Surprise $-\log_2 q_i$**: the length (in bits) of the code you assign to outcome $i$.
+- **Entropy $H(p)$**: your average message length if you knew the **exact** true frequencies $p$.
+- **Cross-entropy $H(p, q)$**: your average message length when real weather arrives from $p$, but you encode it using your guessed codebook $q$.
+- **KL divergence $D_{\mathrm{KL}}(p \parallel q)$**: the **extra bits wasted per message** because your guess $q$ didn't match reality $p$.
+
+Take a 4-weather example where every probability is a power of 2, so the code lengths are exact integers:
+
+| Weather | True freq. $p_i$ | Optimal code length $-\log_2 p_i$ | Your guess $q_i$ | Your code length $-\log_2 q_i$ |
+| --- | :---: | :---: | :---: | :---: |
+| Sunny | $1/2$ | **1 bit** (`0`) | $1/8$ | **3 bits** (`110`) |
+| Rain | $1/4$ | **2 bits** (`10`) | $1/8$ | **3 bits** (`111`) |
+| Fog | $1/8$ | **3 bits** (`110`) | $1/4$ | **2 bits** (`10`) |
+| Snow | $1/8$ | **3 bits** (`111`) | $1/2$ | **1 bit** (`0`) |
+
+Now compute the average number of bits per day under the **true** weather $p$:
+
+- **Best possible average (entropy):**
+  $$H(p) = \tfrac{1}{2}(1) + \tfrac{1}{4}(2) + \tfrac{1}{8}(3) + \tfrac{1}{8}(3) = \mathbf{1.75\text{ bits/day}}.$$
+- **Your actual average (cross-entropy):**
+  $$H(p, q) = \tfrac{1}{2}(3) + \tfrac{1}{4}(3) + \tfrac{1}{8}(2) + \tfrac{1}{8}(1) = \mathbf{2.625\text{ bits/day}}.$$
+- **Your penalty for guessing wrong (KL divergence):**
+  $$D_{\mathrm{KL}}(p \parallel q) = 2.625 - 1.75 = \mathbf{0.875\text{ bits/day}}.$$
+
+::: {.callout-tip}
+## What this analogy makes obvious immediately
+
+1. **Why cross-entropy is never smaller than entropy ($H(p, q) \ge H(p)$):** you cannot beat the optimal codebook designed for the true frequencies.
+2. **Why confident mistakes are brutal:** assigning $q_i = 0$ to an event that actually happens means assigning it a code of length $-\log_2 0 = \infty$ bits — your codebook literally has no way to express it.
+3. **What LLM training is actually doing:** predicting the next token is playing this exact guessing game at every position $t$. Lowering cross-entropy means building a better codebook for the language — fewer bits per token needed to transmit the text.
+:::
+
 ## Special cases: one-hot, binary, and language modeling {#cases}
 
 ### Hard (one-hot) classification
