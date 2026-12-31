@@ -446,7 +446,7 @@ The lecture's summary of the normalization change is short: post-norm with Layer
 
 ## Next-token prediction and decoding {#decoding}
 
-[1:21:09](https://www.youtube.com/watch?v=GaIeu3npx04&t=4869s). After the last block, a linear map produces one logit per vocabulary item. Training minimizes cross-entropy against the true next token:
+[1:21:09](https://www.youtube.com/watch?v=GaIeu3npx04&t=4869s). After the last block, a linear map produces one logit per vocabulary item. Training minimizes [cross-entropy](cross-entropy.qmd) against the true next token:
 
 $$
 P(x_t \mid x_{<t}) = \mathrm{softmax}(W h_t)_ {x_t}

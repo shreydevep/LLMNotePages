@@ -8,6 +8,7 @@ Study notes that can hold a formula, a diagram, a short program, and a notebook 
 
 - [Lecture 2 — Large Language Models](notes/lecture-02-large-language-models.qmd). Independent notes on the public Stanford CME295 lecture (Autumn 2026): model families, scaling, mixture of experts, RoPE, sliding-window and grouped-query attention, normalization, and decoding.
 - [Decoder-Only Language Models](notes/decoder-only.qmd). Causal Transformers from GPT-1 and GPT-2 to GPT-3 and LLaMA: the causal mask, next-token objective, KV cache, parameter-count arithmetic, and why the single-stack design became the default LLM backbone.
+- [Cross-Entropy Loss](notes/cross-entropy.qmd). From surprise, entropy, and KL divergence to numerically stable `logsumexp`, exact logit gradients, perplexity, binary cross-entropy, and label smoothing.
 
 Hover over an internal link to see a preview of the target page. External links open in a new tab and carry an arrow icon.
 

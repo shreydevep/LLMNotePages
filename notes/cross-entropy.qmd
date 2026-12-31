@@ -1,0 +1,427 @@
+---
+title: "Cross-Entropy Loss"
+subtitle: "From surprise and KL divergence to numerically stable next-token training"
+date: 2026-12-31
+---
+
+::: {.callout-note}
+## Source
+
+These notes are an independent mathematical summary built from standard information theory and deep learning references. Equations are written out from first principles and checked numerically in the companion notebook.
+
+- Shannon, C. E. (1948), *A Mathematical Theory of Communication*. Bell System Technical Journal 27(3):379–423.
+- Kullback, S., & Leibler, R. A. (1951), *On Information and Sufficiency*. Annals of Mathematical Statistics 22(1):79–86.
+- Goodfellow, I., Bengio, Y., & Courville, A. (2016), *Deep Learning*, Chapter 3 (Probability and Information Theory) and Chapter 6 (Output Units). [deeplearningbook.org](https://www.deeplearningbook.org/)
+- Bishop, C. M. (2006), *Pattern Recognition and Machine Learning*, Chapter 1 (Information Theory) and Chapter 4 (Linear Models for Classification).
+- Szegedy, C., et al. (2016), *Rethinking the Inception Architecture for Computer Vision* — label smoothing. [arXiv:1512.00567](https://arxiv.org/abs/1512.00567)
+- PyTorch documentation, [`torch.nn.CrossEntropyLoss`](https://docs.pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html).
+
+Companion pages: [Decoder-Only Language Models](decoder-only.qmd#objective) defines the next-token objective, and [Lecture 2 — Large Language Models](lecture-02-large-language-models.qmd#decoding) covers the logits-to-distribution step at inference. This page zooms in on the loss function that trains those logits.
+:::
+
+**Cross-entropy** measures how many nats (or bits) it takes, on average, to encode samples drawn from a true distribution $p$ using a model's predicted distribution $q$. In classification and autoregressive language modeling, minimizing cross-entropy is the same optimization problem as minimizing **KL divergence** from the data distribution and maximizing **log-likelihood** of the observed targets.
+
+## Surprise, entropy, and cross-entropy {#foundations}
+
+Suppose a discrete event $y \in \{1, \dots, V\}$ occurs with probability $q(y)$ under our model. The **self-information** (or *surprise*) of observing $y$ is
+
+$$
+I(y) = -\log q(y).
+$$
+
+An event with $q(y) = 1$ carries zero surprise ($-\log 1 = 0$). As $q(y) \to 0$, surprise grows without bound. With the natural logarithm $\ln$, the unit is **nats** (standard in machine learning because $\frac{d}{dx}\ln x = 1/x$); with $\log_2$, the unit is **bits**, and $1\text{ nat} = \frac{1}{\ln 2} \approx 1.4427\text{ bits}$.
+
+Taking the expectation of surprise under the *true* distribution $p$ gives three closely related quantities:
+
+| Quantity | Formula | Meaning |
+| --- | --- | --- |
+| **Entropy** $H(p)$ | $-\sum_{i=1}^{V} p_i \log p_i$ | Irreducible average surprise using the true distribution $p$ |
+| **Cross-entropy** $H(p, q)$ | $-\sum_{i=1}^{V} p_i \log q_i$ | Average surprise using the model's distribution $q$ instead of $p$ |
+| **KL divergence** $D_{\mathrm{KL}}(p \parallel q)$ | $\sum_{i=1}^{V} p_i \log \dfrac{p_i}{q_i}$ | Extra average surprise paid for using $q$ instead of $p$ |
+
+Expanding the logarithm in $D_{\mathrm{KL}}(p \parallel q)$ connects all three in one line:
+
+$$
+\begin{aligned}
+D_{\mathrm{KL}}(p \parallel q)
+&= \sum_{i=1}^{V} p_i \log p_i - \sum_{i=1}^{V} p_i \log q_i \\
+&= H(p, q) - H(p).
+\end{aligned}
+$$
+
+Equivalently,
+
+$$
+H(p, q) = H(p) + D_{\mathrm{KL}}(p \parallel q).
+$$
+
+By Gibbs' inequality, $D_{\mathrm{KL}}(p \parallel q) \ge 0$ with equality if and only if $q = p$ (wherever $p_i > 0$). Therefore:
+
+$$
+H(p, q) \ge H(p).
+$$
+
+Because $H(p)$ depends only on the data distribution and not on the model parameters $\theta$, minimizing cross-entropy with respect to $\theta$ is **exact** KL minimization:
+
+$$
+\arg\min_{\theta} H(p, q_\theta) = \arg\min_{\theta} D_{\mathrm{KL}}(p \parallel q_\theta).
+$$
+
+```{=html}
+<div class="diagram-card">
+<svg viewBox="0 0 1040 430" role="img" aria-labelledby="ce1-title ce1-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="ce1-title">Entropy, KL divergence, and cross-entropy</title>
+  <desc id="ce1-desc">Left: stacked bar showing that cross-entropy H(p, q) equals true entropy H(p) plus KL divergence D_KL(p || q), which is always non-negative. Right: a discrete 4-class example comparing a soft target p, a well-calibrated prediction q_good, and a confident wrong prediction q_bad.</desc>
+  <defs>
+    <marker id="ce1-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#5d7389"/></marker>
+  </defs>
+
+  <!-- Panel A: decomposition -->
+  <rect x="14" y="14" width="460" height="402" rx="14" class="dg-panel"/>
+  <text x="34" y="44" class="dg-title">1 · The decomposition</text>
+  <text x="34" y="64" class="dg-subtitle">H(p, q) = H(p) + D_KL(p ∥ q)</text>
+
+  <!-- Stacked bar representation -->
+  <text x="40" y="114" class="dg-label">True distribution p</text>
+  <rect x="40" y="126" width="180" height="54" rx="8" class="dg-teal"/>
+  <text x="130" y="150" class="dg-label" text-anchor="middle">H(p)</text>
+  <text x="130" y="168" class="dg-small" text-anchor="middle">irreducible uncertainty</text>
+
+  <text x="40" y="218" class="dg-label">Model distribution q</text>
+  <rect x="40" y="230" width="180" height="54" rx="8" class="dg-teal"/>
+  <text x="130" y="254" class="dg-label" text-anchor="middle">H(p)</text>
+  <text x="130" y="272" class="dg-small" text-anchor="middle">fixed w.r.t. θ</text>
+
+  <rect x="224" y="230" width="218" height="54" rx="8" class="dg-amber"/>
+  <text x="333" y="254" class="dg-label" text-anchor="middle">D_KL(p ∥ q) ≥ 0</text>
+  <text x="333" y="272" class="dg-small" text-anchor="middle">penalty for mismatch</text>
+
+  <!-- Bracket for H(p, q) -->
+  <path d="M40 296 V310 H442 V296" class="dg-arrow"/>
+  <text x="241" y="330" class="dg-label" text-anchor="middle">Cross-entropy H(p, q)</text>
+  <text x="241" y="348" class="dg-small" text-anchor="middle">total average surprise paid when coding p with q</text>
+
+  <!-- Bottom note box -->
+  <rect x="40" y="366" width="402" height="36" rx="8" class="dg-blue-soft"/>
+  <text x="241" y="388" class="dg-small" text-anchor="middle">For one-hot targets, H(p) = 0, so H(p, q) = D_KL(p ∥ q) = −log q_y.</text>
+
+  <!-- Panel B: numerical comparison -->
+  <rect x="490" y="14" width="536" height="402" rx="14" class="dg-panel"/>
+  <text x="510" y="44" class="dg-title">2 · Concrete 4-class example (true class c₁)</text>
+  <text x="510" y="64" class="dg-subtitle">Same target p = (0, 1, 0, 0), two candidate predictions (in nats)</text>
+
+  <!-- Good prediction card -->
+  <rect x="512" y="88" width="240" height="252" rx="12" class="dg-panel-tint"/>
+  <rect x="526" y="102" width="110" height="22" rx="11" class="dg-pill-teal"/>
+  <text x="581" y="117" class="dg-badge-text-teal" text-anchor="middle">HIGH P(y)</text>
+
+  <!-- Bars for q_good = (0.05, 0.80, 0.10, 0.05) -->
+  <line x1="534" y1="258" x2="730" y2="258" class="dg-guide"/>
+  <rect x="548" y="250" width="32" height="8" rx="3" class="dg-slate"/>
+  <text x="564" y="244" class="dg-tiny" text-anchor="middle">0.05</text>
+  <text x="564" y="274" class="dg-tiny" text-anchor="middle">c₀</text>
+
+  <rect x="594" y="146" width="32" height="112" rx="3" class="dg-teal"/>
+  <text x="610" y="140" class="dg-tiny" text-anchor="middle">0.80</text>
+  <text x="610" y="274" class="dg-chip-text" text-anchor="middle">c₁*</text>
+
+  <rect x="640" y="244" width="32" height="14" rx="3" class="dg-slate"/>
+  <text x="656" y="238" class="dg-tiny" text-anchor="middle">0.10</text>
+  <text x="656" y="274" class="dg-tiny" text-anchor="middle">c₂</text>
+
+  <rect x="686" y="250" width="32" height="8" rx="3" class="dg-slate"/>
+  <text x="702" y="244" class="dg-tiny" text-anchor="middle">0.05</text>
+  <text x="702" y="274" class="dg-tiny" text-anchor="middle">c₃</text>
+
+  <text x="632" y="302" class="dg-mono" text-anchor="middle">L = −ln(0.80)</text>
+  <text x="632" y="324" class="dg-label" text-anchor="middle">≈ 0.223 nats</text>
+
+  <!-- Bad prediction card -->
+  <rect x="766" y="88" width="240" height="252" rx="12" class="dg-panel-tint"/>
+  <rect x="780" y="102" width="128" height="22" rx="11" class="dg-pill-rose"/>
+  <text x="844" y="117" class="dg-badge-text" text-anchor="middle">CONFIDENT MISS</text>
+
+  <!-- Bars for q_bad = (0.80, 0.05, 0.10, 0.05) -->
+  <line x1="788" y1="258" x2="984" y2="258" class="dg-guide"/>
+  <rect x="802" y="146" width="32" height="112" rx="3" class="dg-rose"/>
+  <text x="818" y="140" class="dg-tiny" text-anchor="middle">0.80</text>
+  <text x="818" y="274" class="dg-tiny" text-anchor="middle">c₀</text>
+
+  <rect x="848" y="250" width="32" height="8" rx="3" class="dg-amber"/>
+  <text x="864" y="244" class="dg-tiny" text-anchor="middle">0.05</text>
+  <text x="864" y="274" class="dg-chip-text" text-anchor="middle">c₁*</text>
+
+  <rect x="894" y="244" width="32" height="14" rx="3" class="dg-slate"/>
+  <text x="910" y="238" class="dg-tiny" text-anchor="middle">0.10</text>
+  <text x="910" y="274" class="dg-tiny" text-anchor="middle">c₂</text>
+
+  <rect x="940" y="250" width="32" height="8" rx="3" class="dg-slate"/>
+  <text x="956" y="244" class="dg-tiny" text-anchor="middle">0.05</text>
+  <text x="956" y="274" class="dg-tiny" text-anchor="middle">c₃</text>
+
+  <text x="886" y="302" class="dg-mono" text-anchor="middle">L = −ln(0.05)</text>
+  <text x="886" y="324" class="dg-label" text-anchor="middle">≈ 2.996 nats</text>
+
+  <!-- Takeaway -->
+  <rect x="512" y="366" width="494" height="36" rx="8" class="dg-amber"/>
+  <text x="759" y="388" class="dg-small" text-anchor="middle">Because −ln(q) is steep near 0, assigning 0.05 instead of 0.80 raises the loss by 13.4×.</text>
+</svg>
+<div class="diagram-caption"><strong>Cross-entropy decomposition and sensitivity.</strong> Left: cross-entropy splits into the true distribution's entropy (which has zero gradient with respect to model parameters) plus the KL divergence penalty. Right: with a one-hot target on class <code>c₁</code>, the loss reads only <code>−ln q(c₁)</code>, penalizing confident wrong predictions heavily.</div>
+</div>
+```
+
+### Why not mean squared error for probabilities?
+
+For a one-hot target, mean squared error $(1 - q_y)^2$ is bounded between $0$ and $1$: a model that assigns $q_y = 0.05$ suffers almost the same squared error ($0.90$) as one that assigns $q_y = 0.001$ ($0.998$), and its gradient with respect to the logit *vanishes* as the softmax saturates ($q_y(1 - q_y) \to 0$). Cross-entropy cancels the softmax derivative and leaves a clean linear error signal $q_i - p_i$ (derived below).
+
+## Special cases: one-hot, binary, and language modeling {#cases}
+
+### Hard (one-hot) classification
+
+When the target is a single class index $y$, the true distribution is $p_y = 1$ and $p_i = 0$ for $i \ne y$. The sum collapses to one term:
+
+$$
+\mathcal{L}(q, y) = -\log q_y.
+$$
+
+This is the **negative log-likelihood (NLL)** of the true class. Averaged over $N$ examples $\{(x^{(n)}, y^{(n)})\}_{n=1}^{N}$, it is the empirical negative log-likelihood:
+
+$$
+\mathcal{L}(\theta) = -\frac{1}{N} \sum_{n=1}^{N} \log q_\theta\!\left(y^{(n)} \mid x^{(n)}\right).
+$$
+
+Maximizing the log-likelihood $\sum_n \log q_\theta(y^{(n)} \mid x^{(n)})$ is therefore identical to minimizing the average cross-entropy loss.
+
+### Binary cross-entropy (BCE)
+
+For $V = 2$ classes with $y \in \{0, 1\}$ and predicted probability $q = \sigma(z) = \frac{1}{1 + e^{-z}}$, the two-term sum is
+
+$$
+\mathcal{L}_{\mathrm{BCE}}(q, y) = -\bigl[y \log q + (1 - y) \log(1 - q)\bigr].
+$$
+
+With a numerically stable rewrite in terms of the raw logit $z$ (derived by expanding $\log \sigma(z)$ and avoiding overflow in $e^{-z}$):
+
+$$
+\mathcal{L}_{\mathrm{BCE}}(z, y) = \max(z, 0) - z y + \log\!\left(1 + e^{-|z|}\right).
+$$
+
+This is the exact identity used by `BCEWithLogitsLoss`.
+
+### Autoregressive language modeling and perplexity
+
+In a [decoder-only Transformer](decoder-only.qmd#objective), a token sequence $x_1, \dots, x_T$ gives one classification problem of size $V$ at every position $t$. The mean token cross-entropy is
+
+$$
+\mathcal{L}(\theta) = -\frac{1}{T} \sum_{t=1}^{T} \log p_\theta(x_t \mid x_{<t}).
+$$
+
+**Perplexity** is the exponentiated average cross-entropy (in nats):
+
+$$
+\mathrm{PPL} = \exp\!\bigl(\mathcal{L}(\theta)\bigr) = \exp\!\left(-\frac{1}{T} \sum_{t=1}^{T} \log p_\theta(x_t \mid x_{<t})\right).
+$$
+
+Perplexity has an intuitive reading: it is the effective vocabulary size the model is choosing uniformly among at each step. A uniform predictor over a vocabulary of size $V$ assigns $q_t = 1/V$ to every token, giving:
+
+- Cross-entropy loss: $\ln V$ (for example, $\ln 50{,}257 \approx 10.82$ nats for GPT-2's vocabulary, or $\ln 128{,}256 \approx 11.76$ nats for Llama 3's vocabulary).
+- Perplexity: $\exp(\ln V) = V$.
+
+That baseline makes loss curves easy to sanity-check: at initialization with small random weights, a language model's initial cross-entropy should sit right near $\ln V$.
+
+## Softmax, log-sum-exp, and numerical stability {#stability}
+
+A model does not output probabilities directly; its final linear layer emits unbounded real **logits** $z = (z_1, \dots, z_V) \in \mathbb{R}^V$. Softmax turns logits into a distribution:
+
+$$
+q_i = \mathrm{softmax}(z)_i = \frac{e^{z_i}}{\sum_{j=1}^{V} e^{z_j}}.
+$$
+
+Substituting $q_y$ into the one-hot cross-entropy gives:
+
+$$
+\mathcal{L}(z, y) = -\log q_y = -z_y + \log \sum_{j=1}^{V} e^{z_j}.
+$$
+
+Computing $\sum_j e^{z_j}$ naively fails quickly in floating point:
+
+- **Overflow:** in float32, $e^{89} \approx 4.5 \times 10^{38}$ overflows to `inf`, producing `NaN` in the ratio `inf / inf`. In float16, overflow happens around $z \approx 11.1$.
+- **Underflow:** if all logits are very negative (e.g., $z_j = -1000$), every $e^{z_j}$ rounds to `0.0`, producing `0 / 0 = NaN` or $-\log 0 = \infty$.
+
+### The log-sum-exp trick
+
+Softmax is shift-invariant: adding any constant $c$ to every logit cancels out because $e^{z_i - c} / \sum_j e^{z_j - c} = e^{z_i} / \sum_j e^{z_j}$. Choosing $c = \max_j z_j$ ensures every exponent satisfies $z_j - c \le 0$, so:
+
+1. Every term $e^{z_j - c} \in (0, 1]$ — **overflow is impossible**.
+2. At least one term equals $e^0 = 1$ — the sum is $\ge 1$, so **division by zero is impossible**.
+
+The fused, numerically stable cross-entropy loss is:
+
+$$
+\mathrm{logsumexp}(z) = c + \log \sum_{j=1}^{V} e^{z_j - c}, \qquad c = \max_j z_j,
+$$
+
+$$
+\mathcal{L}(z, y) = \mathrm{logsumexp}(z) - z_y.
+$$
+
+```{=html}
+<div class="diagram-card">
+<svg viewBox="0 0 1040 310" role="img" aria-labelledby="ce2-title ce2-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="ce2-title">Logits to numerically stable cross-entropy pipeline</title>
+  <desc id="ce2-desc">Flow from raw logits z through shift by max logit c, fused log-softmax / log-sum-exp, picking the target class y, and computing the exact gradient q minus p back to the logits.</desc>
+  <defs>
+    <marker id="ce2-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#5d7389"/></marker>
+    <marker id="ce2-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#2f9a6a"/></marker>
+  </defs>
+
+  <rect x="14" y="14" width="1012" height="282" rx="14" class="dg-panel"/>
+  <text x="34" y="44" class="dg-title">Forward loss &amp; backward gradient in one fused op</text>
+  <text x="34" y="64" class="dg-subtitle">Never compute softmax(z) then take log() separately — subtract max(z) first and keep the math in log space</text>
+
+  <!-- Step 1: Logits -->
+  <rect x="34" y="96" width="170" height="86" rx="10" class="dg-blue-soft"/>
+  <text x="119" y="122" class="dg-label" text-anchor="middle">Raw logits z</text>
+  <text x="119" y="144" class="dg-mono" text-anchor="middle">[z₁, …, z_V]</text>
+  <text x="119" y="166" class="dg-small" text-anchor="middle">unbounded reals</text>
+
+  <line x1="204" y1="139" x2="232" y2="139" class="dg-arrow" marker-end="url(#ce2-arrow)"/>
+
+  <!-- Step 2: Shift -->
+  <rect x="234" y="96" width="190" height="86" rx="10" class="dg-purple"/>
+  <text x="329" y="122" class="dg-label" text-anchor="middle">Shift by c = max(z)</text>
+  <text x="329" y="144" class="dg-mono" text-anchor="middle">uⱼ = zⱼ − c ≤ 0</text>
+  <text x="329" y="166" class="dg-small" text-anchor="middle">max(u) = 0, no overflow</text>
+
+  <line x1="424" y1="139" x2="452" y2="139" class="dg-arrow" marker-end="url(#ce2-arrow)"/>
+
+  <!-- Step 3: log-sum-exp -->
+  <rect x="454" y="96" width="210" height="86" rx="10" class="dg-teal"/>
+  <text x="559" y="122" class="dg-label" text-anchor="middle">Log-sum-exp</text>
+  <text x="559" y="144" class="dg-mono" text-anchor="middle">c + ln Σ exp(uⱼ)</text>
+  <text x="559" y="166" class="dg-small" text-anchor="middle">sum ≥ 1, never log(0)</text>
+
+  <line x1="664" y1="139" x2="692" y2="139" class="dg-arrow" marker-end="url(#ce2-arrow)"/>
+
+  <!-- Step 4: Loss -->
+  <rect x="694" y="96" width="150" height="86" rx="10" class="dg-amber"/>
+  <text x="769" y="122" class="dg-label" text-anchor="middle">Loss L</text>
+  <text x="769" y="144" class="dg-mono" text-anchor="middle">LSE(z) − z_y</text>
+  <text x="769" y="166" class="dg-small" text-anchor="middle">scalar in nats</text>
+
+  <!-- Target input from bottom -->
+  <rect x="694" y="216" width="150" height="52" rx="10" class="dg-slate"/>
+  <text x="769" y="239" class="dg-label" text-anchor="middle">Target y</text>
+  <text x="769" y="256" class="dg-small" text-anchor="middle">class id (or dist p)</text>
+  <line x1="769" y1="216" x2="769" y2="184" class="dg-arrow" marker-end="url(#ce2-arrow)"/>
+
+  <!-- Step 5: Gradient feedback -->
+  <rect x="868" y="96" width="138" height="86" rx="10" class="dg-green"/>
+  <text x="937" y="122" class="dg-label" text-anchor="middle">Gradient</text>
+  <text x="937" y="144" class="dg-mono" text-anchor="middle">∂L/∂z = q − p</text>
+  <text x="937" y="166" class="dg-small" text-anchor="middle">bounded in [−1, 1]</text>
+
+  <line x1="844" y1="139" x2="866" y2="139" class="dg-arrow-green" marker-end="url(#ce2-green)"/>
+
+  <!-- Backward dashed path -->
+  <path d="M937 182 V246 H119 V184" class="dg-arrow-green dg-dash" marker-end="url(#ce2-green)"/>
+  <rect x="330" y="232" width="290" height="28" rx="14" class="dg-pill-teal"/>
+  <text x="475" y="250" class="dg-chip-text" text-anchor="middle">backward pass: push z_y up, push wrong z_j down</text>
+</svg>
+<div class="diagram-caption"><strong>Fused softmax + cross-entropy.</strong> Shifting by <code>c = max(z)</code> prevents overflow and underflow while keeping the output mathematically identical. Computing both forward loss and backward gradient together avoids materializing <code>log(softmax(z))</code> separately.</div>
+</div>
+```
+
+This is why PyTorch's `nn.CrossEntropyLoss` expects **raw logits**, not softmax probabilities. Passing already-softmaxed probabilities into `CrossEntropyLoss` applies a second softmax internally, shrinking the dynamic range and severely hurting training.
+
+## The gradient with respect to logits {#gradient}
+
+Take the general cross-entropy loss with any target distribution $p$ satisfying $\sum_{k=1}^{V} p_k = 1$:
+
+$$
+\mathcal{L}(z, p) = -\sum_{k=1}^{V} p_k \log q_k = -\sum_{k=1}^{V} p_k z_k + \log \sum_{j=1}^{V} e^{z_j}.
+$$
+
+Differentiate with respect to logit $z_i$:
+
+$$
+\begin{aligned}
+\frac{\partial \mathcal{L}}{\partial z_i}
+&= -p_i + \frac{e^{z_i}}{\sum_{j=1}^{V} e^{z_j}} \\
+&= q_i - p_i.
+\end{aligned}
+$$
+
+That single expression explains why softmax + cross-entropy is a workhorse across deep learning:
+
+- **Prediction minus target.** For the true class $y$ (when $p$ is one-hot), $\frac{\partial \mathcal{L}}{\partial z_y} = q_y - 1 \le 0$, so gradient descent *increases* $z_y$. For every other class $j \ne y$, $\frac{\partial \mathcal{L}}{\partial z_j} = q_j \ge 0$, so gradient descent *decreases* $z_j$ in proportion to how much probability mass the model wrongly placed there.
+- **No vanishing gradient at saturation.** Even when the model is completely wrong ($q_y \approx 0$), the gradient on the true class is $-1$, not $0$.
+- **Zero-sum conservation.** $\sum_{i=1}^{V} \frac{\partial \mathcal{L}}{\partial z_i} = \sum_i q_i - \sum_i p_i = 1 - 1 = 0$, matching the shift invariance of softmax.
+
+## Label smoothing and common variants {#variants}
+
+With a hard one-hot target, driving $\mathcal{L} \to 0$ requires pushing the true logit $z_y \to +\infty$ relative to the other logits. **Label smoothing** (Szegedy et al., 2016) replaces the one-hot target $p$ with a mixture of the one-hot target and the uniform distribution over $V$ classes:
+
+$$
+\tilde{p}_i = (1 - \varepsilon)\, p_i + \frac{\varepsilon}{V}, \qquad \varepsilon \in [0, 1).
+$$
+
+With label smoothing:
+
+- The optimal distribution puts probability $1 - \varepsilon + \frac{\varepsilon}{V}$ on the true class and $\frac{\varepsilon}{V}$ on every other class, keeping logits finite.
+- The minimum possible cross-entropy is no longer $0$, but $H(\tilde{p}) > 0$ — the entropy of the smoothed target itself.
+
+Other practical knobs in training loops:
+
+| Variant | What changes | Typical use |
+| --- | --- | --- |
+| **Class weights** $w_y$ | Multiplies each example's loss by $w_y$ | Imbalanced classification datasets |
+| **Ignore index** | Drops masked positions (e.g., padding or prompt tokens) from the sum and denominator | Sequence-to-sequence padding; SFT loss only on assistant tokens |
+| **Reduction** | `mean` divides by valid token count; `sum` keeps total NLL | `mean` for training; `sum` when computing exact sequence log-likelihoods |
+| **Z-loss** | Adds $\alpha \bigl(\log \sum_j e^{z_j}\bigr)^2$ | Stabilizes very large logits in mixed-precision LLM training |
+
+::: {.callout-warning}
+## Two easy bugs when reading LLM loss values
+
+1. **Passing probabilities instead of logits** into `CrossEntropyLoss` silently applies softmax twice. Check that your model's final layer has no trailing softmax before the loss.
+2. **Averaging over padded tokens** without `ignore_index` artificially lowers the loss (if padding is easy to predict) or distorts gradients. Always mask non-target positions before dividing by the token count.
+:::
+
+## Run the formulas {#colab}
+
+The companion notebook checks every identity on this page using only the Python standard library:
+
+1. $H(p, q) = H(p) + D_{\mathrm{KL}}(p \parallel q)$ and $H(p, q) \ge H(p)$.
+2. Naive softmax overflows on large logits while shifted `logsumexp` matches exact arithmetic.
+3. Analytic gradient $q - p$ matches central finite differences to $< 10^{-8}$.
+4. Binary cross-entropy from logits matches the probability form.
+5. Perplexity equals $\exp(\mathcal{L})$, and a uniform predictor over $V$ tokens has loss $\ln V$ and perplexity $V$.
+6. Label smoothing raises the minimum achievable loss from $0$ to $H(\tilde{p})$.
+
+```{=html}
+<p><a href="https://colab.research.google.com/github/shreydevep/LLMNotePages/blob/main/notebooks/cross-entropy-demo.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></a></p>
+```
+
+Local file: [notebooks/cross-entropy-demo.ipynb](../notebooks/cross-entropy-demo.ipynb).
+
+The core numerically stable function, in the same form the notebook uses:
+
+```python
+import math
+
+def logsumexp(logits):
+    c = max(logits)
+    return c + math.log(sum(math.exp(z - c) for z in logits))
+
+def cross_entropy_logits(logits, target_index):
+    return logsumexp(logits) - logits[target_index]
+```
+
+## References
+
+- Shannon, C. E. (1948). *A Mathematical Theory of Communication.* Bell System Technical Journal, 27(3), 379–423.
+- Kullback, S., & Leibler, R. A. (1951). *On Information and Sufficiency.* Annals of Mathematical Statistics, 22(1), 79–86.
+- Goodfellow, I., Bengio, Y., & Courville, A. (2016). *Deep Learning.* MIT Press. [deeplearningbook.org](https://www.deeplearningbook.org/)
+- Bishop, C. M. (2006). *Pattern Recognition and Machine Learning.* Springer.
+- Szegedy, C., Vanhoucke, V., Ioffe, S., Shlens, J., & Wojna, Z. (2016). *Rethinking the Inception Architecture for Computer Vision.* CVPR 2016. [arXiv:1512.00567](https://arxiv.org/abs/1512.00567)
+- PyTorch Contributors. *CrossEntropyLoss documentation.* [docs.pytorch.org](https://docs.pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html)

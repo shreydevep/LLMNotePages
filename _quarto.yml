@@ -5,9 +5,11 @@ project:
     - index.qmd
     - notes/lecture-02-large-language-models.qmd
     - notes/decoder-only.qmd
+    - notes/cross-entropy.qmd
   resources:
     - notebooks/lecture-02-mechanisms.ipynb
     - notebooks/decoder-only-demo.ipynb
+    - notebooks/cross-entropy-demo.ipynb
 
 execute:
   enabled: false
@@ -35,6 +37,8 @@ website:
         text: Lecture 2
       - href: notes/decoder-only.qmd
         text: Decoder-only
+      - href: notes/cross-entropy.qmd
+        text: Cross-entropy
     right:
       - text: Notebooks
         menu:
@@ -42,6 +46,8 @@ website:
             text: Lecture 2 mechanisms
           - href: notebooks/decoder-only-demo.ipynb
             text: Decoder-only demo
+          - href: notebooks/cross-entropy-demo.ipynb
+            text: Cross-entropy demo
   page-footer:
     left: "Independent study notes. Not affiliated with Stanford University."
     right: "Hosted on GitHub Pages."
