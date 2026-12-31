@@ -4,11 +4,22 @@ project:
   render:
     - index.qmd
     - notes/lecture-02-large-language-models.qmd
+    - notes/decoder-only.qmd
   resources:
     - notebooks/lecture-02-mechanisms.ipynb
+    - notebooks/decoder-only-demo.ipynb
 
 execute:
   enabled: false
+
+filters:
+  - link-previews
+
+extensions:
+  link-previews:
+    delay: [250, 0]
+    max-width: 560
+    arrow: false
 
 website:
   title: "LLM Note Pages"
@@ -22,9 +33,15 @@ website:
         text: Home
       - href: notes/lecture-02-large-language-models.qmd
         text: Lecture 2
+      - href: notes/decoder-only.qmd
+        text: Decoder-only
     right:
-      - href: notebooks/lecture-02-mechanisms.ipynb
-        text: Colab notebook
+      - text: Notebooks
+        menu:
+          - href: notebooks/lecture-02-mechanisms.ipynb
+            text: Lecture 2 mechanisms
+          - href: notebooks/decoder-only-demo.ipynb
+            text: Decoder-only demo
   page-footer:
     left: "Independent study notes. Not affiliated with Stanford University."
     right: "Hosted on GitHub Pages."
@@ -41,4 +58,5 @@ format:
     mermaid:
       theme: neutral
     link-external-newwindow: true
+    link-external-icon: true
     citations-hover: true

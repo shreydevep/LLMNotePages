@@ -1,0 +1,252 @@
+---
+title: "Decoder-Only Language Models"
+subtitle: "Causal Transformers from GPT-1 to modern LLM backbones"
+date: 2026-12-31
+---
+
+::: {.callout-note}
+## Source
+
+These notes are an independent summary built from primary papers and public references. Numbers and claims were checked against the sources below on 31 December 2026; equations are standard formulations written out so they can be verified.
+
+- Vaswani et al. (2017), *Attention Is All You Need* — the original encoder-decoder Transformer. [arXiv:1706.03762](https://arxiv.org/abs/1706.03762)
+- Radford et al. (2018), *Improving Language Understanding by Generative Pre-Training* — GPT-1. [OpenAI PDF](https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf)
+- Radford et al. (2019), *Language Models are Unsupervised Multitask Learners* — GPT-2. [OpenAI PDF](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf)
+- Brown et al. (2020), *Language Models are Few-Shot Learners* — GPT-3. [arXiv:2005.14165](https://arxiv.org/abs/2005.14165)
+- Touvron et al. (2023), *LLaMA: Open and Efficient Foundation Language Models*. [arXiv:2302.13971](https://arxiv.org/abs/2302.13971)
+- Devlin et al. (2019), *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding*. [arXiv:1810.04805](https://arxiv.org/abs/1810.04805)
+- Raffel et al. (2020), *Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer* (T5). [arXiv:1910.10683](https://arxiv.org/abs/1910.10683)
+- Wang et al. (2022), *What Language Model Architecture and Pretraining Objective Work Best for Zero-Shot Generalization?* [arXiv:2204.05832](https://arxiv.org/abs/2204.05832)
+- Ainslie et al. (2023), *GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints*. [arXiv:2305.13245](https://arxiv.org/abs/2305.13245)
+- Hugging Face LLM Course, [Transformer architectures](https://huggingface.co/learn/llm-course/en/chapter1/6); Dive into Deep Learning, [Encoders, Decoders, and Cross-Attention](https://d2l.ai/chapter_transformers/encoders-decoders.html).
+
+Companion background: [Lecture 2 — Large Language Models](lecture-02-large-language-models.qmd), which calls the decoder-only Transformer the backbone of current LLMs. This page zooms in on that backbone. The site is not affiliated with OpenAI, Meta, Google, Hugging Face, or Stanford.
+:::
+
+A **decoder-only Transformer** is a stack of causal self-attention and feed-forward blocks trained to predict the next token. It has no separate encoder and no cross-attention. The name is historical: the original Transformer (Vaswani et al., 2017) was an encoder-decoder built for machine translation. GPT-1 kept the decoder half and dropped the encoder, treating every task as a continuation of text (Radford et al., 2018). That single-stack design is now the default for general-purpose large language models; the Hugging Face LLM course states that most modern LLMs use the decoder-only architecture, and the [model-families table](lecture-02-large-language-models.qmd#families) places GPT, Gemma, DeepSeek, Qwen, GLM, and Kimi in that family.
+
+## Three wirings of the same block {#wirings}
+
+The Transformer block is the same stack of ideas in all three families. The difference is which tokens each position is allowed to attend to and what objective the model is trained on (Devlin et al., 2019; Radford et al., 2018; Raffel et al., 2020; Dive into Deep Learning, 2024).
+
+| Family | Attention pattern | Training objective | Can generate freely? | Canonical example |
+| --- | --- | --- | --- | --- |
+| Encoder-only | Bidirectional: every token sees the whole input | Masked language modeling (predict hidden tokens) | No, it returns one representation per input token | BERT |
+| Decoder-only | Causal: token $t$ sees only positions $\le t$ | Next-token prediction on every position | Yes, by repeated next-token prediction | GPT, LLaMA |
+| Encoder-decoder | Bidirectional encoder; causal decoder with cross-attention to the encoder | Usually a denoising or span-corruption objective | Yes, conditioned on the encoded input | Original Transformer, T5 |
+
+The [encoder-only and encoder-decoder contrast](lecture-02-large-language-models.qmd#families) is covered in the lecture note. The relevant point here is that "decoder-only" names a *visibility rule* plus a *training objective*, not just a block layout:
+
+- **Encoder-only (BERT).** Bidirectional self-attention produces contextual representations; masked language modeling hides some input tokens and predicts them from both sides. BERT-base has 12 layers, width 768, 12 heads, and about 110M parameters; BERT-large has 24 layers, width 1024, 16 heads, and about 340M (Devlin et al., 2019).
+- **Decoder-only (GPT).** Causal self-attention restricts each position to its prefix, and the loss is next-token cross-entropy at every position. GPT-1 was a 12-layer decoder-only Transformer with width 768, 12 heads, and a 3,072-wide FFN, trained on BooksCorpus (Radford et al., 2018).
+- **Encoder-decoder (original Transformer, T5).** A bidirectional encoder reads the source; a causal decoder generates the target while cross-attending to encoder states. T5 casts every task as text-to-text and trains with span corruption (Raffel et al., 2020).
+
+Which wiring is "best" depends on the evaluation. In a controlled study at the 5B-parameter scale (11B for encoder-decoder), Wang et al. (2022) found that **causal decoder-only models trained with autoregressive language modeling had the strongest zero-shot generalization after purely unsupervised pretraining**, while encoder-decoder or non-causal models trained with masked language modeling did best after multitask prompted fine-tuning. That is evidence for the decoder-only default, not proof that the other wirings are obsolete.
+
+## The objective defines the model {#objective}
+
+A decoder-only language model factorizes the probability of a token sequence $x_1, \dots, x_T$ as
+
+$$
+p_\theta(x_1, \dots, x_T) = \prod_{t=1}^{T} p_\theta(x_t \mid x_{<t}),
+$$
+
+where $x_{<t} = (x_1, \dots, x_{t-1})$. Training minimizes negative log-likelihood (equivalently, cross-entropy) over a corpus:
+
+$$
+\mathcal{L}(\theta) = -\sum_{t=1}^{T} \log p_\theta(x_t \mid x_{<t}).
+$$
+
+Every position is a training example. Given the token sequence, the inputs are tokens $1 \dots T-1$ and the targets are the same sequence shifted by one; the model emits a distribution over the vocabulary at each position. Because the target for position $t$ is a known text token rather than a sample from the model, training can run all positions in parallel. This is **teacher forcing**: the model is fed the true prefix even if it would have sampled something else.
+
+The same product is read differently at test time. Generation starts from a prompt prefix and samples or selects one token at a time; the sampled token is appended to the prefix and becomes input for the next step. No gradient update is involved. GPT-2's zero-shot experiments and GPT-3's few-shot, one-shot, and zero-shot evaluations both use this forward-pass-only interface (Radford et al., 2019; Brown et al., 2020). GPT-3 describes adapting to a task within a single forward pass as **in-context learning**; its 175B-parameter model is used "without any gradient updates or fine-tuning" (Brown et al., 2020).
+
+```{mermaid}
+flowchart LR
+  tokens["Token ids x1 … xT"] --> embed["Token + position embedding"]
+  embed --> blocks["N decoder blocks<br/>causal self-attention + FFN"]
+  blocks --> hidden["Hidden states h1 … hT"]
+  hidden --> head["LM head → logits z1 … zT"]
+  head --> loss["Cross-entropy vs. shifted tokens"]
+  head --> sample["At inference: pick next token, append, repeat"]
+```
+
+## Causal self-attention {#causal}
+
+For one attention head, queries, keys, and values are linear projections of the block's input:
+
+$$
+Q = XW_Q, \qquad K = XW_K, \qquad V = XW_V.
+$$
+
+Scaled dot-product attention computes
+
+$$
+\mathrm{Attn}(X) = \mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}} + M\right) V,
+$$
+
+where $M$ is the causal mask:
+
+$$
+M_{ij} =
+\begin{cases}
+0 & j \le i, \\
+-\infty & j > i.
+\end{cases}
+$$
+
+Adding $-\infty$ before the softmax makes the weight on every future key exactly zero. Position $i$ can read only keys and values at positions $j \le i$, including itself. This is the same mask the [lecture's model-families section](lecture-02-large-language-models.qmd#families) writes out. Multi-head attention repeats the operation with $H$ learned projections and concatenates the head outputs.
+
+Why mask during training if the text is already available? Without the mask, position $t$ could see token $t+1$, which is exactly the target, and the loss would collapse to copying the answer. The mask turns one sequence into $T$ independent next-token predictions that can be computed in a single matrix pass (Dive into Deep Learning, 2024). A stack preserves the property: if each layer's output at position $i$ depends only on positions $\le i$, then so does the output of the next layer.
+
+```python
+# Shapes: Q is (H, T, d_k), K is (H, T, d_k), V is (H, T, d_v).
+mask = torch.triu(torch.ones(T, T, dtype=torch.bool), diagonal=1)  # True above diagonal
+scores = (Q @ K.transpose(-2, -1)) / math.sqrt(d_k)               # (H, T, T)
+scores = scores.masked_fill(mask, float("-inf"))
+weights = torch.softmax(scores, dim=-1)
+attn_out = weights @ V                                            # (H, T, d_v)
+```
+
+The companion notebook below implements this without any framework and checks two facts numerically: changing a future token leaves earlier outputs unchanged, and incremental cached attention matches a full causal forward pass.
+
+## Inside one decoder-only block {#block}
+
+A modern decoder-only block is a pre-normalized residual block with causal self-attention and a feed-forward network:
+
+$$
+\begin{aligned}
+h' &= x + \mathrm{Attn}\big(\mathrm{Norm}(x)\big), \\
+y &= h' + \mathrm{FFN}\big(\mathrm{Norm}(h')\big).
+\end{aligned}
+$$
+
+The lecture note traces the usual defaults: [RoPE instead of absolute positions](lecture-02-large-language-models.qmd#position), [pre-norm and RMSNorm](lecture-02-large-language-models.qmd#norms), [grouped-query attention](lecture-02-large-language-models.qmd#gqa), [sliding-window attention](lecture-02-large-language-models.qmd#swa), and [a mixture-of-experts FFN](lecture-02-large-language-models.qmd#moe). GPT-1 is a clean baseline: 12 layers, width 768, 12 heads, FFN width 3,072, context length 512, byte-pair vocabulary of 40,000 merges, and learned position embeddings (Radford et al., 2018).
+
+LLaMA (Touvron et al., 2023) shows how the block changed while staying decoder-only. It uses pre-norm RMSNorm, replaces the ReLU FFN with SwiGLU at dimension $\frac{2}{3} \cdot 4d$ rather than $4d$, removes absolute position embeddings, and adds rotary positional embeddings (RoPE) at each layer. Every model is still trained with next-token prediction. Table 2 of the LLaMA paper reports the scale:
+
+| Model (paper) | Layers $L$ | Width $d$ | Heads | Trained tokens |
+| --- | ---: | ---: | ---: | ---: |
+| LLaMA-6.7B | 32 | 4,096 | 32 | 1.0T |
+| LLaMA-13.0B | 40 | 5,120 | 40 | 1.0T |
+| LLaMA-32.5B | 60 | 6,656 | 52 | 1.4T |
+| LLaMA-65.2B | 80 | 8,192 | 64 | 1.4T |
+
+A rough parameter count explains most of a dense decoder-only model's size. With width $d$, FFN width $4d$, no biases, and input/output embeddings tied with a vocabulary of size $V$:
+
+- attention projections $W_Q, W_K, W_V, W_O$: $4d^2$ per block;
+- two-layer FFN: $2 \cdot d \cdot 4d = 8d^2$ per block;
+- embedding table: $Vd$ counted once if tied.
+
+So $N \approx L(12d^2) + Vd$. For GPT-3's reported architecture ($L=96$, $d=12{,}288$, $V=50{,}257$, FFN width $4d$), this gives about $174.6$B, close to the paper's 175.0B (Brown et al., 2020). The same arithmetic on GPT-2's largest configuration ($L=48$, $d=1{,}600$) gives about 1.55B, close to the 1,542M in the GPT-2 paper's Table 2 (Radford et al., 2019). The arithmetic ignores biases, normalization parameters, and implementation details; the point is where the scale comes from.
+
+Architecture hyperparameters from the papers:
+
+| Model | Layers | Width | Heads | Context | Headline parameters |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GPT-1 | 12 | 768 | 12 | 512 | not stated (about 117M by the counting rule) |
+| GPT-2 (largest) | 48 | 1,600 | — | 1,024 | 1,542M (Table 2) |
+| GPT-3 | 96 | 12,288 | 96 | 2,048 | 175.0B (Table 2.1) |
+| LLaMA-65.2B | 80 | 8,192 | 64 | — | 65.2B (Table 2) |
+
+GPT-1's width, heads, FFN width, context, and vocabulary come from its model-specification section; the 117M figure is our arithmetic, not a number quoted in the GPT-1 paper. GPT-3 also changed the attention pattern to alternating dense and locally banded sparse attention, following the Sparse Transformer (Brown et al., 2020), and GPT-2 moved normalization to the input of each sub-block with an extra final layer norm and scaled residual initialization by $1/\sqrt{N}$ for depth $N$ (Radford et al., 2019). Where a cell is marked "—", the paper's model table does not report that dimension.
+
+## Training in parallel, generating in sequence {#inference}
+
+Training and inference use the same weights but different shapes of work.
+
+**Training.** A batch of length-$T$ sequences goes through the stack once. Each position produces logits; the causal mask guarantees position $t$ saw only $x_{\le t}$. The loss is evaluated against shifted targets at every position in parallel. Attention scores form a $T \times T$ matrix per head per layer, so the cost grows quadratically with sequence length for plain self-attention.
+
+**Generation.** The next token depends on all previous tokens, so generating $T$ tokens requires $T$ sequential forward steps. Naively re-running the whole prefix at every step wastes work because earlier keys and values do not change. A **KV cache** stores $K$ and $V$ for every layer and every previous position; at step $t$ the model projects only the new token into $q_t, k_t, v_t$, appends $k_t, v_t$ to the cache, and attends $q_t$ over the cached keys and values. The full prefix is processed once (prefill), then each decode step costs one query against a growing cache. Ainslie et al. (2023) describe this memory-bandwidth load as the bottleneck in autoregressive decoder inference: weights and all attention keys and values are loaded at every decoding step.
+
+```{mermaid}
+flowchart LR
+  prompt["Prompt tokens"] --> prefill["Prefill: one causal pass<br/>fills KV cache"]
+  prefill --> pick["Pick or sample next token"]
+  pick --> step["Decode step: embed new token,<br/>attend over cached K/V, append"]
+  step -->|"until EOS or limit"| pick
+```
+
+The KV cache size is
+
+$$
+\mathrm{bytes} = 2 \cdot L \cdot T \cdot n_{kv} \cdot d_{head} \cdot b,
+$$
+
+where $L$ is layers, $T$ cached positions, $n_{kv}$ the number of key/value heads, $d_{head}$ the per-head dimension, and $b$ bytes per stored value (2 for fp16/bf16). The factor 2 is one K tensor and one V tensor. Multi-head attention sets $n_{kv}$ equal to the number of query heads; multi-query attention sets $n_{kv}=1$; grouped-query attention keeps an intermediate number of KV heads, sharing one key/value projection across a group of query heads (Ainslie et al., 2023; see [grouped-query attention](lecture-02-large-language-models.qmd#gqa)). For a hypothetical 80-layer model with 64 query heads, head dimension 128, 4,096 cached tokens, and 16-bit values, the cache is about 10.0 GiB with 64 KV heads, 1.25 GiB with 8, and 0.16 GiB with 1. Those figures cover only the K/V cache, not weights or activations.
+
+The decoding knobs from the [next-token decoding section](lecture-02-large-language-models.qmd#decoding) sit on top of this loop: greedy argmax, beam search, temperature, top-$k$, top-$p$, and grammar-constrained decoding. A decoder-only model exposes a probability distribution over the next token; the decoding policy chooses which token to feed back.
+
+## Why decoder-only became the default {#why}
+
+Several properties reinforce each other. None of them says decoder-only is always best; together they explain why it became the common base for general-purpose LLMs.
+
+1. **Every token is a supervised training signal.** The next-token objective uses all positions of unlabeled text without task-specific heads or labels (Radford et al., 2018; Brown et al., 2020).
+2. **One stack, no cross-attention.** The model has a single attention pattern and a single residual stream. There is no separate source encoder or cross-attention block to balance, and every parameter participates in the same causal computation.
+3. **A single interface for many tasks.** GPT-2 showed that a sufficiently large language model can perform tasks in a zero-shot setting when the task is expressed in the prompt; its abstract reports state of the art on 7 of 8 tested language-modeling datasets and a 55 F1 on CoQA without task-specific training data (Radford et al., 2019). GPT-3 scaled that interface to few-shot examples given as text in the context window, with no gradient updates (Brown et al., 2020).
+4. **Scale behaved predictably.** GPT-2 reports that capacity is essential to zero-shot transfer, with performance improving in a log-linear fashion across tasks as model size grows (Radford et al., 2019). The decoder-only objective does not require a second architecture to turn those pretrained weights into a generative model.
+5. **Empirical support at matched scale.** Wang et al. (2022) compared causal and non-causal decoder-only models with encoder-decoder models under both autoregressive and masked language modeling objectives, at over 5B parameters and more than 170B tokens. After purely unsupervised pretraining, the causal decoder-only model trained with autoregressive full language modeling had the strongest zero-shot generalization.
+
+The result is a feedback loop: a model that is easy to scale and that turns pretraining into a promptable generator gets more data and parameters, which in turn makes prompting work better. The Hugging Face LLM course summarizes the resulting default as pretraining on next-token prediction, then instruction tuning to follow instructions.
+
+### What the default gives up {#tradeoffs}
+
+A causal mask is not free. When the whole input is already available (embedding a document, classifying each token, encoding a source sentence), forbidding position $i$ from reading positions $j > i$ discards half of the surrounding context (Dive into Deep Learning, 2024). BERT's bidirectional MLM objective was designed to exploit that context (Devlin et al., 2019), and T5's encoder-decoder setup kept a bidirectional encoder for source understanding (Raffel et al., 2020).
+
+The empirical picture is mixed by setting, not universal:
+
+- **After purely unsupervised pretraining**, Wang et al. (2022) found causal decoder-only with autoregressive LM strongest on zero-shot tasks.
+- **After multitask prompted fine-tuning**, their best models used non-causal visibility or encoder-decoder architectures with masked language modeling objectives, and they showed a pretrained causal decoder can be adapted into a non-causal decoder efficiently.
+- **Inference remains sequential.** Each generated token depends on the previous one, though the KV cache amortizes the prefix work (Ainslie et al., 2023).
+- **Long context is not automatically used evenly.** The [context-rot note](lecture-02-large-language-models.qmd#use) points out that a verbatim fact buried in a long context is not retrieved equally at every position, and that few-shot examples and chain-of-thought traces spend context.
+- **The training/inference gap is real.** Teacher forcing trains on true prefixes, while generation conditions on the model's own samples. The objective optimizes one-token likelihood, not a global sequence property; this is why [decoding rules](lecture-02-large-language-models.qmd#decoding) matter.
+
+## Connection to modern LLM architecture {#modern}
+
+The decoder-only backbone survived while the details inside the block changed. The table collects the changes and links to the lecture note's derivations.
+
+| Component | GPT-1/2 baseline | Common in current decoder-only LLMs | Where to read more |
+| --- | --- | --- | --- |
+| Position | Learned absolute embeddings (GPT-1); learned embeddings (GPT-2) | Rotary positional embeddings (RoPE) | [Position](lecture-02-large-language-models.qmd#position) |
+| Normalization | LayerNorm after or before sub-blocks | Pre-norm RMSNorm | [Pre-norm and RMSNorm](lecture-02-large-language-models.qmd#norms) |
+| Feed-forward | ReLU MLP, inner width $4d$ | SwiGLU; often wider in total parameters | [LLaMA section above](#block) |
+| Attention heads | Full multi-head | Grouped-query or multi-query | [Grouped-query attention](lecture-02-large-language-models.qmd#gqa) |
+| Attention span | Full causal attention | Often a local window at many layers, with long-context variants | [Sliding-window attention](lecture-02-large-language-models.qmd#swa) |
+| Feed-forward sparsity | Dense | Mixture-of-experts routing in many large models | [Mixture of experts](lecture-02-large-language-models.qmd#moe) |
+| Objective | Next-token cross-entropy | Same next-token objective; instruction tuning is an additional stage | [Objective](#objective) |
+
+The LLaMA paper is a useful concrete anchor because it is explicitly decoder-only and lists exactly these departures from the GPT-style baseline: pre-norm RMSNorm, SwiGLU, and RoPE (Touvron et al., 2023). Whether the FFN is dense or a mixture of experts does not change the causal language-modeling objective; the routing and load-balancing details are in the [mixture-of-experts notes](lecture-02-large-language-models.qmd#moe).
+
+## Run the formulas {#colab}
+
+The companion notebook checks the causal mask, the training shift, the KV cache identity, and the parameter-count arithmetic using only the standard library.
+
+```{=html}
+<p><a href="https://colab.research.google.com/github/shreydevep/LLMNotePages/blob/main/notebooks/decoder-only-demo.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></a></p>
+```
+
+Local file: [notebooks/decoder-only-demo.ipynb](../notebooks/decoder-only-demo.ipynb).
+
+The core mask, in the same form the notebook uses:
+
+```python
+def causal_mask(T):
+    return [[0.0 if j <= i else float("-inf") for j in range(T)] for i in range(T)]
+```
+
+The notebook's cached attention result should read `max |full - cached| = 0.000e+00`, and its parameter-count cells should print about `1.55B` for the GPT-2 configuration and `174.56B` for the GPT-3 configuration. See also the [Lecture 2 mechanisms notebook](https://colab.research.google.com/github/shreydevep/LLMNotePages/blob/main/notebooks/lecture-02-mechanisms.ipynb) and its [note section](lecture-02-large-language-models.qmd#colab).
+
+## References
+
+- Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, Ł., and Polosukhin, I. (2017). *Attention Is All You Need.* NeurIPS 2017. [arXiv:1706.03762](https://arxiv.org/abs/1706.03762)
+- Radford, A., Narasimhan, K., Salimans, T., and Sutskever, I. (2018). *Improving Language Understanding by Generative Pre-Training.* [OpenAI PDF](https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf)
+- Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., and Sutskever, I. (2019). *Language Models are Unsupervised Multitask Learners.* [OpenAI PDF](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf)
+- Brown, T. B., et al. (2020). *Language Models are Few-Shot Learners.* NeurIPS 2020. [arXiv:2005.14165](https://arxiv.org/abs/2005.14165)
+- Devlin, J., Chang, M.-W., Lee, K., and Toutanova, K. (2019). *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding.* NAACL 2019. [arXiv:1810.04805](https://arxiv.org/abs/1810.04805)
+- Raffel, C., Shazeer, N., Roberts, A., Lee, K., Narang, S., Matena, M., Zhou, Y., Li, W., and Liu, P. J. (2020). *Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer.* JMLR 21(140). [arXiv:1910.10683](https://arxiv.org/abs/1910.10683)
+- Wang, T., et al. (2022). *What Language Model Architecture and Pretraining Objective Work Best for Zero-Shot Generalization?* ICML 2022. [arXiv:2204.05832](https://arxiv.org/abs/2204.05832)
+- Touvron, H., et al. (2023). *LLaMA: Open and Efficient Foundation Language Models.* [arXiv:2302.13971](https://arxiv.org/abs/2302.13971)
+- Ainslie, J., Lee-Thorp, J., de Jong, M., Zemlyanskiy, Y., Lebrón, F., and Sanghai, S. (2023). *GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints.* EMNLP 2023. [arXiv:2305.13245](https://arxiv.org/abs/2305.13245)
+- Hugging Face. *Transformer architectures.* LLM Course, Chapter 1.6. [huggingface.co/learn/llm-course](https://huggingface.co/learn/llm-course/en/chapter1/6)
+- Zhang, A., Lipton, Z. C., Li, M., and Smola, A. J. *Dive into Deep Learning*, section *Encoders, Decoders, and Cross-Attention.* [d2l.ai](https://d2l.ai/chapter_transformers/encoders-decoders.html)
+- Alammar, J. *The Illustrated GPT-2.* A visual walkthrough of causal self-attention. [jalammar.github.io](https://jalammar.github.io/illustrated-gpt2/)

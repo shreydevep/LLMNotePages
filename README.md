@@ -35,5 +35,6 @@ If the GitHub owner or repo name differs, update `site-url` and `repo-url` in `_
 | Page | Source |
 | --- | --- |
 | [Lecture 2 — Large Language Models](notes/lecture-02-large-language-models.qmd) | [Stanford CME295, Autumn 2026, Lecture 2](https://www.youtube.com/watch?v=GaIeu3npx04) |
+| [Decoder-Only Language Models](notes/decoder-only.qmd) | GPT-1/2/3, LLaMA, BERT, T5, and related primary papers |
 
 These notes are an independent summary. They are not a transcript, not the course slides, and not affiliated with Stanford.

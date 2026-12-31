@@ -65,7 +65,7 @@ $$
 
 **Decoder-only, as GPT.** GPT (Radford et al., 2018) predicts one next token at a time, starting from a beginning-of-sequence token. Input and output both use causal attention. An encoder-decoder still uses bidirectional attention on the input and causal attention on the output. The lecture's examples of the decoder-only family are the GPT series, Gemma, DeepSeek, Qwen, GLM, and Kimi.
 
-The practical conclusion is that once the training task is "predict the next token," the encoder and the cross-attention block can be dropped. What remains is repeated causal attention and a wide feed-forward layer, where most of the compute sits.
+The practical conclusion is that once the training task is "predict the next token," the encoder and the cross-attention block can be dropped. What remains is repeated causal attention and a wide feed-forward layer, where most of the compute sits. The [Decoder-Only Language Models](decoder-only.qmd) note goes deeper on that stack: the causal mask, the next-token objective, the KV cache, and how GPT-1, GPT-2, GPT-3, and LLaMA are configured.
 
 ## Scaling laws {#scaling}
 
@@ -356,7 +356,7 @@ Self-consistency (Wang et al., 2022) samples several of those traces and aggrega
 
 Pulled from the lecturer's own summary, not from a survey:
 
-- Decoder-only Transformer.
+- Decoder-only Transformer. See the [decoder-only note](decoder-only.qmd#wirings) for the family comparison and the causal mask.
 - Sparse MoE, often with fine-grained experts, top-$k > 1$, and a shared expert.
 - RoPE for position.
 - Sliding-window (local) attention, grouped-query attention.
