@@ -61,14 +61,130 @@ Every position is a training example. Given the token sequence, the inputs are t
 
 The same product is read differently at test time. Generation starts from a prompt prefix and samples or selects one token at a time; the sampled token is appended to the prefix and becomes input for the next step. No gradient update is involved. GPT-2's zero-shot experiments and GPT-3's few-shot, one-shot, and zero-shot evaluations both use this forward-pass-only interface (Radford et al., 2019; Brown et al., 2020). GPT-3 describes adapting to a task within a single forward pass as **in-context learning**; its 175B-parameter model is used "without any gradient updates or fine-tuning" (Brown et al., 2020).
 
-```{mermaid}
-flowchart LR
-  tokens["Token ids x1 … xT"] --> embed["Token + position embedding"]
-  embed --> blocks["N decoder blocks<br/>causal self-attention + FFN"]
-  blocks --> hidden["Hidden states h1 … hT"]
-  hidden --> head["LM head → logits z1 … zT"]
-  head --> loss["Cross-entropy vs. shifted tokens"]
-  head --> sample["At inference: pick next token, append, repeat"]
+```{=html}
+<div class="diagram-card">
+<svg viewBox="0 0 1040 620" role="img" aria-labelledby="d1-title d1-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="d1-title">Decoder-only Transformer architecture</title>
+  <desc id="d1-desc">Left: token ids pass through token and position embeddings, L decoder blocks, a final RMSNorm and an LM head to produce logits. Right: one pre-norm decoder block contains RMSNorm, causal self-attention, a residual add, RMSNorm, a feed-forward network, and a second residual add.</desc>
+  <defs>
+    <marker id="d1-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#5d7389"/></marker>
+    <marker id="d1-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#3b82c4"/></marker>
+  </defs>
+
+  <!-- Panel A: stack overview -->
+  <rect x="14" y="14" width="340" height="592" rx="14" class="dg-panel"/>
+  <text x="34" y="44" class="dg-title">1 · Stack overview</text>
+  <text x="34" y="64" class="dg-subtitle">From token ids to next-token logits</text>
+
+  <rect x="60" y="84" width="248" height="46" rx="10" class="dg-blue-soft"/>
+  <text x="184" y="104" class="dg-label" text-anchor="middle">Token ids</text>
+  <text x="184" y="121" class="dg-text" text-anchor="middle">x₁ x₂ … x_T</text>
+
+  <line x1="184" y1="130" x2="184" y2="150" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <rect x="60" y="152" width="248" height="46" rx="10" class="dg-purple"/>
+  <text x="184" y="172" class="dg-label" text-anchor="middle">Token + position embedding</text>
+  <text x="184" y="189" class="dg-text" text-anchor="middle">absolute learned; RoPE in attention</text>
+
+  <line x1="184" y1="198" x2="184" y2="224" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <rect x="44" y="222" width="248" height="96" rx="10" class="dg-slate"/>
+  <rect x="52" y="230" width="248" height="96" rx="10" class="dg-blue-soft"/>
+  <rect x="60" y="238" width="248" height="96" rx="10" class="dg-blue"/>
+  <text x="184" y="272" class="dg-label" text-anchor="middle">Decoder block × L</text>
+  <text x="184" y="293" class="dg-text" text-anchor="middle">causal self-attention + FFN</text>
+  <text x="184" y="311" class="dg-text" text-anchor="middle">pre-norm residual block</text>
+
+  <line x1="184" y1="334" x2="184" y2="354" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <rect x="60" y="356" width="248" height="42" rx="10" class="dg-teal"/>
+  <text x="184" y="382" class="dg-label" text-anchor="middle">Final RMSNorm</text>
+
+  <line x1="184" y1="398" x2="184" y2="418" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <rect x="60" y="420" width="248" height="44" rx="10" class="dg-blue-soft"/>
+  <text x="184" y="446" class="dg-label" text-anchor="middle">LM head · d → V</text>
+
+  <line x1="184" y1="464" x2="184" y2="484" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <rect x="60" y="486" width="248" height="56" rx="10" class="dg-amber"/>
+  <text x="184" y="509" class="dg-label" text-anchor="middle">Logits z₁ … z_T</text>
+  <text x="184" y="527" class="dg-text" text-anchor="middle">softmax → p(next token)</text>
+
+  <text x="34" y="579" class="dg-small">At inference, the chosen token is appended</text>
+  <text x="34" y="594" class="dg-small">to the input and the loop runs again.</text>
+
+  <!-- Panel B: inside one block -->
+  <rect x="370" y="14" width="656" height="592" rx="14" class="dg-panel"/>
+  <text x="390" y="44" class="dg-title">2 · Inside one decoder block (pre-norm)</text>
+  <text x="390" y="64" class="dg-subtitle">Two sublayers, each wrapped in a residual connection</text>
+
+  <!-- residual lanes behind boxes -->
+  <path d="M552 103 H504 V326 H694" class="dg-arrow-blue dg-dash" marker-end="url(#d1-blue)"/>
+  <path d="M710 352 H532 V542 H694" class="dg-arrow-blue dg-dash" marker-end="url(#d1-blue)"/>
+  <text x="488" y="252" class="dg-small" text-anchor="middle" transform="rotate(-90 488 252)">residual stream</text>
+  <text x="514" y="452" class="dg-small" text-anchor="middle" transform="rotate(-90 514 452)">residual</text>
+
+  <rect x="552" y="84" width="316" height="38" rx="9" class="dg-blue-soft"/>
+  <text x="710" y="108" class="dg-label" text-anchor="middle">Block input x</text>
+
+  <line x1="710" y1="122" x2="710" y2="136" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <rect x="552" y="138" width="316" height="40" rx="9" class="dg-teal"/>
+  <text x="710" y="164" class="dg-label" text-anchor="middle">RMSNorm</text>
+
+  <line x1="710" y1="178" x2="710" y2="194" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <rect x="552" y="196" width="316" height="92" rx="9" class="dg-amber"/>
+  <text x="710" y="222" class="dg-label" text-anchor="middle">Causal self-attention</text>
+  <text x="710" y="242" class="dg-text" text-anchor="middle">Q, K, V projections; scores QKᵀ / √d_k</text>
+  <text x="710" y="260" class="dg-text" text-anchor="middle">mask j ≤ i → softmax → weighted V</text>
+  <text x="710" y="277" class="dg-text" text-anchor="middle">output projection W_O</text>
+
+  <line x1="710" y1="288" x2="710" y2="308" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <circle cx="710" cy="326" r="16" class="dg-plus"/>
+  <text x="710" y="332" class="dg-plus-text" text-anchor="middle">+</text>
+
+  <line x1="710" y1="342" x2="710" y2="360" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+  <text x="724" y="356" class="dg-small">h′</text>
+
+  <rect x="552" y="362" width="316" height="40" rx="9" class="dg-teal"/>
+  <text x="710" y="388" class="dg-label" text-anchor="middle">RMSNorm</text>
+
+  <line x1="710" y1="402" x2="710" y2="418" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <rect x="552" y="420" width="316" height="80" rx="9" class="dg-purple"/>
+  <text x="710" y="446" class="dg-label" text-anchor="middle">Feed-forward network</text>
+  <text x="710" y="466" class="dg-text" text-anchor="middle">SwiGLU · width 8/3 d in LLaMA</text>
+  <text x="710" y="484" class="dg-text" text-anchor="middle">or sparse mixture of experts</text>
+
+  <line x1="710" y1="500" x2="710" y2="524" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+
+  <circle cx="710" cy="542" r="16" class="dg-plus"/>
+  <text x="710" y="548" class="dg-plus-text" text-anchor="middle">+</text>
+
+  <line x1="710" y1="558" x2="710" y2="576" class="dg-arrow" marker-end="url(#d1-arrow)"/>
+  <text x="710" y="592" class="dg-label" text-anchor="middle">Block output y</text>
+
+  <!-- side notes -->
+  <rect x="892" y="146" width="114" height="24" rx="12" class="dg-pill-teal"/>
+  <text x="949" y="162" class="dg-chip-text" text-anchor="middle">pre-norm</text>
+
+  <rect x="892" y="198" width="114" height="24" rx="12" class="dg-pill-amber"/>
+  <text x="949" y="214" class="dg-chip-text" text-anchor="middle">causal mask</text>
+  <rect x="892" y="228" width="114" height="24" rx="12" class="dg-pill-amber"/>
+  <text x="949" y="244" class="dg-chip-text" text-anchor="middle">RoPE on Q, K</text>
+  <rect x="892" y="258" width="114" height="24" rx="12" class="dg-pill-amber"/>
+  <text x="949" y="274" class="dg-chip-text" text-anchor="middle">grouped-query</text>
+
+  <rect x="892" y="426" width="114" height="24" rx="12" class="dg-pill-purple"/>
+  <text x="949" y="442" class="dg-chip-text" text-anchor="middle">SwiGLU</text>
+  <rect x="892" y="456" width="114" height="24" rx="12" class="dg-pill-purple"/>
+  <text x="949" y="472" class="dg-chip-text" text-anchor="middle">or MoE routing</text>
+</svg>
+<div class="diagram-caption"><strong>Decoder-only stack and block internals.</strong> The left panel is the full forward pass; the right panel expands one pre-norm block. Residual paths bypass each sublayer, and the causal mask is what restricts position i to keys j ≤ i. The side chips mark the common modern variants discussed in the text and in the <a href="lecture-02-large-language-models.qmd">Lecture 2 note</a>.</div>
+</div>
 ```
 
 ## Causal self-attention {#causal}
@@ -98,6 +214,144 @@ $$
 Adding $-\infty$ before the softmax makes the weight on every future key exactly zero. Position $i$ can read only keys and values at positions $j \le i$, including itself. This is the same mask the [lecture's model-families section](lecture-02-large-language-models.qmd#families) writes out. Multi-head attention repeats the operation with $H$ learned projections and concatenates the head outputs.
 
 Why mask during training if the text is already available? Without the mask, position $t$ could see token $t+1$, which is exactly the target, and the loss would collapse to copying the answer. The mask turns one sequence into $T$ independent next-token predictions that can be computed in a single matrix pass (Dive into Deep Learning, 2024). A stack preserves the property: if each layer's output at position $i$ depends only on positions $\le i$, then so does the output of the next layer.
+
+```{=html}
+<div class="diagram-card">
+<svg viewBox="0 0 900 510" role="img" aria-labelledby="d2-title d2-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="d2-title">Causal attention mask matrix</title>
+  <desc id="d2-desc">A six by six grid of query rows and key columns. Entries on and below the diagonal are zero and allowed; entries above the diagonal are minus infinity and blocked. Row four attends to keys one through four.</desc>
+  <defs>
+    <marker id="d2-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#c98526"/></marker>
+  </defs>
+  <text x="24" y="34" class="dg-title">Causal mask: query i may read key j only when j ≤ i</text>
+  <text x="24" y="54" class="dg-subtitle">The same lower-triangular pattern is applied at every layer and every attention head</text>
+
+  <text x="308" y="80" class="dg-small" text-anchor="middle">key position j →</text>
+  <text x="164" y="100" class="dg-text" text-anchor="middle">k₁</text>
+  <text x="212" y="100" class="dg-text" text-anchor="middle">k₂</text>
+  <text x="260" y="100" class="dg-text" text-anchor="middle">k₃</text>
+  <text x="308" y="100" class="dg-text" text-anchor="middle">k₄</text>
+  <text x="356" y="100" class="dg-text" text-anchor="middle">k₅</text>
+  <text x="404" y="100" class="dg-text" text-anchor="middle">k₆</text>
+
+  <text x="142" y="141" class="dg-text" text-anchor="end">q₁</text>
+  <text x="142" y="189" class="dg-text" text-anchor="end">q₂</text>
+  <text x="142" y="237" class="dg-text" text-anchor="end">q₃</text>
+  <text x="142" y="285" class="dg-text" text-anchor="end">q₄</text>
+  <text x="142" y="333" class="dg-text" text-anchor="end">q₅</text>
+  <text x="142" y="381" class="dg-text" text-anchor="end">q₆</text>
+
+  <!-- Row 1 -->
+  <rect x="164" y="112" width="48" height="48" class="dg-green"/>
+  <rect x="212" y="112" width="48" height="48" class="dg-rose"/>
+  <rect x="260" y="112" width="48" height="48" class="dg-rose"/>
+  <rect x="308" y="112" width="48" height="48" class="dg-rose"/>
+  <rect x="356" y="112" width="48" height="48" class="dg-rose"/>
+  <rect x="404" y="112" width="48" height="48" class="dg-rose"/>
+  <text x="188" y="141" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="236" y="141" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="284" y="141" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="332" y="141" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="380" y="141" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="428" y="141" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+
+  <!-- Row 2 -->
+  <rect x="164" y="160" width="48" height="48" class="dg-green"/>
+  <rect x="212" y="160" width="48" height="48" class="dg-green"/>
+  <rect x="260" y="160" width="48" height="48" class="dg-rose"/>
+  <rect x="308" y="160" width="48" height="48" class="dg-rose"/>
+  <rect x="356" y="160" width="48" height="48" class="dg-rose"/>
+  <rect x="404" y="160" width="48" height="48" class="dg-rose"/>
+  <text x="188" y="189" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="236" y="189" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="284" y="189" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="332" y="189" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="380" y="189" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="428" y="189" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+
+  <!-- Row 3 -->
+  <rect x="164" y="208" width="48" height="48" class="dg-green"/>
+  <rect x="212" y="208" width="48" height="48" class="dg-green"/>
+  <rect x="260" y="208" width="48" height="48" class="dg-green"/>
+  <rect x="308" y="208" width="48" height="48" class="dg-rose"/>
+  <rect x="356" y="208" width="48" height="48" class="dg-rose"/>
+  <rect x="404" y="208" width="48" height="48" class="dg-rose"/>
+  <text x="188" y="237" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="236" y="237" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="284" y="237" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="332" y="237" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="380" y="237" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="428" y="237" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+
+  <!-- Row 4 -->
+  <rect x="164" y="256" width="48" height="48" class="dg-green"/>
+  <rect x="212" y="256" width="48" height="48" class="dg-green"/>
+  <rect x="260" y="256" width="48" height="48" class="dg-green"/>
+  <rect x="308" y="256" width="48" height="48" class="dg-green"/>
+  <rect x="356" y="256" width="48" height="48" class="dg-rose"/>
+  <rect x="404" y="256" width="48" height="48" class="dg-rose"/>
+  <text x="188" y="285" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="236" y="285" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="284" y="285" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="332" y="285" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="380" y="285" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+  <text x="428" y="285" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+
+  <!-- Row 5 -->
+  <rect x="164" y="304" width="48" height="48" class="dg-green"/>
+  <rect x="212" y="304" width="48" height="48" class="dg-green"/>
+  <rect x="260" y="304" width="48" height="48" class="dg-green"/>
+  <rect x="308" y="304" width="48" height="48" class="dg-green"/>
+  <rect x="356" y="304" width="48" height="48" class="dg-green"/>
+  <rect x="404" y="304" width="48" height="48" class="dg-rose"/>
+  <text x="188" y="333" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="236" y="333" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="284" y="333" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="332" y="333" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="380" y="333" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="428" y="333" class="dg-mono" text-anchor="middle" style="fill:#9b2c2c">−∞</text>
+
+  <!-- Row 6 -->
+  <rect x="164" y="352" width="48" height="48" class="dg-green"/>
+  <rect x="212" y="352" width="48" height="48" class="dg-green"/>
+  <rect x="260" y="352" width="48" height="48" class="dg-green"/>
+  <rect x="308" y="352" width="48" height="48" class="dg-green"/>
+  <rect x="356" y="352" width="48" height="48" class="dg-green"/>
+  <rect x="404" y="352" width="48" height="48" class="dg-green"/>
+  <text x="188" y="381" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="236" y="381" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="284" y="381" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="332" y="381" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="380" y="381" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+  <text x="428" y="381" class="dg-mono" text-anchor="middle" style="fill:#155c3c">0</text>
+
+  <!-- highlight row 4 -->
+  <rect x="162" y="254" width="292" height="52" rx="6" fill="none" stroke="#d99a1f" stroke-width="3"/>
+  <line x1="454" y1="280" x2="552" y2="280" class="dg-arrow-amber" marker-end="url(#d2-arrow)"/>
+
+  <!-- process note -->
+  <rect x="556" y="112" width="318" height="306" rx="12" class="dg-panel-tint"/>
+  <text x="578" y="144" class="dg-label">How the mask is applied</text>
+  <text x="578" y="176" class="dg-text">1 · Scores  S = QKᵀ / √d_k</text>
+  <text x="578" y="206" class="dg-text">2 · Add M: allowed 0, future −∞</text>
+  <text x="578" y="236" class="dg-text">3 · Row-wise softmax</text>
+  <text x="578" y="266" class="dg-text">4 · Future keys get weight 0</text>
+  <line x1="578" y1="286" x2="852" y2="286" class="dg-divider"/>
+  <text x="578" y="312" class="dg-small">Row q₄ (highlighted) sees keys k₁ … k₄.</text>
+  <text x="578" y="332" class="dg-small">Every row is one next-token prediction,</text>
+  <text x="578" y="350" class="dg-small">so all rows are trained in parallel.</text>
+  <text x="578" y="378" class="dg-small">Without the mask, position t could read</text>
+  <text x="578" y="396" class="dg-small">token t+1 and the loss would collapse to copying.</text>
+
+  <!-- legend -->
+  <rect x="164" y="432" width="22" height="22" rx="4" class="dg-green"/>
+  <text x="196" y="448" class="dg-text">allowed: mask 0 → can attend</text>
+  <rect x="164" y="464" width="22" height="22" rx="4" class="dg-rose"/>
+  <text x="196" y="480" class="dg-text">future key: mask −∞ → softmax weight 0</text>
+</svg>
+<div class="diagram-caption"><strong>Causal attention mask.</strong> Each row is a query position i and each column a key position j. The lower triangle (including the diagonal) is visible; the upper triangle is masked to −∞ before the softmax, so no position can read a future token during training.</div>
+</div>
+```
 
 ```python
 # Shapes: Q is (H, T, d_k), K is (H, T, d_k), V is (H, T, d_v).
@@ -159,12 +413,208 @@ Training and inference use the same weights but different shapes of work.
 
 **Generation.** The next token depends on all previous tokens, so generating $T$ tokens requires $T$ sequential forward steps. Naively re-running the whole prefix at every step wastes work because earlier keys and values do not change. A **KV cache** stores $K$ and $V$ for every layer and every previous position; at step $t$ the model projects only the new token into $q_t, k_t, v_t$, appends $k_t, v_t$ to the cache, and attends $q_t$ over the cached keys and values. The full prefix is processed once (prefill), then each decode step costs one query against a growing cache. Ainslie et al. (2023) describe this memory-bandwidth load as the bottleneck in autoregressive decoder inference: weights and all attention keys and values are loaded at every decoding step.
 
-```{mermaid}
-flowchart LR
-  prompt["Prompt tokens"] --> prefill["Prefill: one causal pass<br/>fills KV cache"]
-  prefill --> pick["Pick or sample next token"]
-  pick --> step["Decode step: embed new token,<br/>attend over cached K/V, append"]
-  step -->|"until EOS or limit"| pick
+```{=html}
+<div class="diagram-card">
+<svg viewBox="0 0 1040 690" role="img" aria-labelledby="d3-title d3-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="d3-title">Training in parallel versus cached inference</title>
+  <desc id="d3-desc">Top: training feeds a token sequence once through the causal decoder and computes cross-entropy against shifted targets at every position in parallel. Bottom: inference prefills the prompt into a KV cache, then each decode step processes one new token against the cached keys and values and appends its K and V to the cache.</desc>
+  <defs>
+    <marker id="d3-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#5d7389"/></marker>
+    <marker id="d3-arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#3b82c4"/></marker>
+    <marker id="d3-arrow-amber" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#c98526"/></marker>
+  </defs>
+
+  <!-- TRAINING PANEL -->
+  <rect x="14" y="14" width="1012" height="262" rx="14" class="dg-panel"/>
+  <text x="34" y="42" class="dg-title">Training — all positions in parallel</text>
+  <text x="34" y="60" class="dg-subtitle">Teacher forcing: feed the true sequence once; compare every position with the next true token.</text>
+  <rect x="822" y="24" width="184" height="28" rx="14" class="dg-pill-teal"/>
+  <text x="914" y="42" class="dg-badge-text-teal" text-anchor="middle">1 FORWARD PASS · T LOSSES</text>
+
+  <text x="100" y="86" class="dg-small">input tokens x₁ … x₄</text>
+  <rect x="100" y="94" width="48" height="40" rx="8" class="dg-blue"/>
+  <text x="124" y="119" class="dg-label" text-anchor="middle">x₁</text>
+  <rect x="154" y="94" width="48" height="40" rx="8" class="dg-blue"/>
+  <text x="178" y="119" class="dg-label" text-anchor="middle">x₂</text>
+  <rect x="208" y="94" width="48" height="40" rx="8" class="dg-blue"/>
+  <text x="232" y="119" class="dg-label" text-anchor="middle">x₃</text>
+  <rect x="262" y="94" width="48" height="40" rx="8" class="dg-blue"/>
+  <text x="286" y="119" class="dg-label" text-anchor="middle">x₄</text>
+
+  <line x1="324" y1="114" x2="354" y2="114" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="360" y="88" width="268" height="52" rx="10" class="dg-amber"/>
+  <text x="494" y="110" class="dg-label" text-anchor="middle">Causal decoder stack × L</text>
+  <text x="494" y="128" class="dg-text" text-anchor="middle">one pass; position t sees only ≤ t</text>
+
+  <line x1="632" y1="114" x2="662" y2="114" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <text x="670" y="86" class="dg-small">logits at every position</text>
+  <rect x="670" y="94" width="46" height="40" rx="8" class="dg-blue-soft"/>
+  <text x="693" y="119" class="dg-label" text-anchor="middle">z₁</text>
+  <rect x="722" y="94" width="46" height="40" rx="8" class="dg-blue-soft"/>
+  <text x="745" y="119" class="dg-label" text-anchor="middle">z₂</text>
+  <rect x="774" y="94" width="46" height="40" rx="8" class="dg-blue-soft"/>
+  <text x="797" y="119" class="dg-label" text-anchor="middle">z₃</text>
+  <rect x="826" y="94" width="46" height="40" rx="8" class="dg-blue-soft"/>
+  <text x="849" y="119" class="dg-label" text-anchor="middle">z₄</text>
+
+  <text x="670" y="230" class="dg-small">shifted targets (next token)</text>
+  <rect x="670" y="172" width="46" height="40" rx="8" class="dg-teal"/>
+  <text x="693" y="197" class="dg-label" text-anchor="middle">x₂</text>
+  <rect x="722" y="172" width="46" height="40" rx="8" class="dg-teal"/>
+  <text x="745" y="197" class="dg-label" text-anchor="middle">x₃</text>
+  <rect x="774" y="172" width="46" height="40" rx="8" class="dg-teal"/>
+  <text x="797" y="197" class="dg-label" text-anchor="middle">x₄</text>
+  <rect x="826" y="172" width="46" height="40" rx="8" class="dg-teal"/>
+  <text x="849" y="197" class="dg-label" text-anchor="middle">x₅</text>
+
+  <line x1="693" y1="136" x2="693" y2="168" class="dg-arrow-thin dg-dash-short" marker-end="url(#d3-arrow)"/>
+  <line x1="745" y1="136" x2="745" y2="168" class="dg-arrow-thin dg-dash-short" marker-end="url(#d3-arrow)"/>
+  <line x1="797" y1="136" x2="797" y2="168" class="dg-arrow-thin dg-dash-short" marker-end="url(#d3-arrow)"/>
+  <line x1="849" y1="136" x2="849" y2="168" class="dg-arrow-thin dg-dash-short" marker-end="url(#d3-arrow)"/>
+
+  <rect x="900" y="142" width="112" height="62" rx="10" class="dg-pill-slate"/>
+  <text x="956" y="166" class="dg-chip-text" text-anchor="middle">cross-entropy</text>
+  <text x="956" y="183" class="dg-small" text-anchor="middle">each position</text>
+  <text x="956" y="197" class="dg-small" text-anchor="middle">in parallel</text>
+
+  <text x="34" y="253" class="dg-small">The mask makes one pass safe for training: position t never sees token t+1, so all T predictions can be scored in parallel.</text>
+
+  <!-- INFERENCE PANEL -->
+  <rect x="14" y="290" width="1012" height="386" rx="14" class="dg-panel"/>
+  <text x="34" y="320" class="dg-title">Inference — prefill once, then one token per decode step</text>
+  <text x="34" y="339" class="dg-subtitle">The KV cache keeps keys and values for every layer and every past position; queries are recomputed each step.</text>
+  <rect x="812" y="302" width="194" height="28" rx="14" class="dg-pill-amber"/>
+  <text x="909" y="320" class="dg-badge-text-amber" text-anchor="middle">SEQUENTIAL DECODING</text>
+
+  <text x="190" y="364" class="dg-small" text-anchor="middle">new token(s)</text>
+  <text x="452" y="364" class="dg-small" text-anchor="middle">work performed</text>
+  <text x="754" y="364" class="dg-small" text-anchor="middle">KV cache · one column per position</text>
+  <text x="950" y="364" class="dg-small" text-anchor="middle">sample</text>
+
+  <!-- Lane 1: prefill -->
+  <rect x="26" y="372" width="988" height="82" rx="12" class="dg-panel-tint"/>
+  <rect x="40" y="388" width="76" height="50" rx="10" class="dg-pill-teal"/>
+  <text x="78" y="418" class="dg-badge-text-teal" text-anchor="middle">PREFILL</text>
+
+  <rect x="126" y="394" width="30" height="38" rx="6" class="dg-blue"/>
+  <text x="141" y="417" class="dg-chip-text" text-anchor="middle">x₁</text>
+  <rect x="160" y="394" width="30" height="38" rx="6" class="dg-blue"/>
+  <text x="175" y="417" class="dg-chip-text" text-anchor="middle">x₂</text>
+  <rect x="194" y="394" width="30" height="38" rx="6" class="dg-blue"/>
+  <text x="209" y="417" class="dg-chip-text" text-anchor="middle">x₃</text>
+  <rect x="228" y="394" width="30" height="38" rx="6" class="dg-blue"/>
+  <text x="243" y="417" class="dg-chip-text" text-anchor="middle">x₄</text>
+  <line x1="262" y1="413" x2="286" y2="413" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="290" y="384" width="310" height="58" rx="10" class="dg-teal"/>
+  <text x="445" y="408" class="dg-label" text-anchor="middle">Prefill: one causal pass</text>
+  <text x="445" y="427" class="dg-text" text-anchor="middle">compute K, V for prompt positions 1–4</text>
+  <line x1="602" y1="413" x2="630" y2="413" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="640" y="394" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="655" y="411" class="dg-chip-text" text-anchor="middle">1</text>
+  <text x="655" y="425" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="675" y="394" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="690" y="411" class="dg-chip-text" text-anchor="middle">2</text>
+  <text x="690" y="425" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="710" y="394" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="725" y="411" class="dg-chip-text" text-anchor="middle">3</text>
+  <text x="725" y="425" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="745" y="394" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="760" y="411" class="dg-chip-text" text-anchor="middle">4</text>
+  <text x="760" y="425" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="780" y="394" width="30" height="38" rx="6" class="dg-dim dg-dash-short"/>
+  <text x="795" y="417" class="dg-tiny" text-anchor="middle">5</text>
+  <rect x="815" y="394" width="30" height="38" rx="6" class="dg-dim dg-dash-short"/>
+  <text x="830" y="417" class="dg-tiny" text-anchor="middle">6</text>
+  <line x1="850" y1="413" x2="888" y2="413" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="892" y="390" width="112" height="44" rx="10" class="dg-amber"/>
+  <text x="948" y="417" class="dg-label" text-anchor="middle">sample x₅</text>
+
+  <!-- Lane 2: decode step 1 -->
+  <rect x="26" y="462" width="988" height="82" rx="12" class="dg-panel-tint"/>
+  <rect x="40" y="478" width="76" height="50" rx="10" class="dg-pill-amber"/>
+  <text x="78" y="502" class="dg-badge-text-amber" text-anchor="middle">DECODE</text>
+  <text x="78" y="517" class="dg-tiny" text-anchor="middle">step 1</text>
+
+  <rect x="126" y="484" width="30" height="38" rx="6" class="dg-amber"/>
+  <text x="141" y="507" class="dg-chip-text" text-anchor="middle">x₅</text>
+  <line x1="160" y1="503" x2="286" y2="503" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="290" y="474" width="310" height="58" rx="10" class="dg-amber"/>
+  <text x="445" y="496" class="dg-label" text-anchor="middle">Decode step for x₅</text>
+  <text x="445" y="514" class="dg-text" text-anchor="middle">project q₅, k₅, v₅ · q₅ attends cached K/V</text>
+  <text x="445" y="528" class="dg-text" text-anchor="middle">append k₅, v₅ to every layer's cache</text>
+  <line x1="602" y1="503" x2="630" y2="503" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="640" y="484" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="655" y="501" class="dg-chip-text" text-anchor="middle">1</text>
+  <text x="655" y="515" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="675" y="484" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="690" y="501" class="dg-chip-text" text-anchor="middle">2</text>
+  <text x="690" y="515" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="710" y="484" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="725" y="501" class="dg-chip-text" text-anchor="middle">3</text>
+  <text x="725" y="515" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="745" y="484" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="760" y="501" class="dg-chip-text" text-anchor="middle">4</text>
+  <text x="760" y="515" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="780" y="484" width="30" height="38" rx="6" class="dg-amber"/>
+  <text x="795" y="501" class="dg-chip-text" text-anchor="middle">5</text>
+  <text x="795" y="515" class="dg-tiny" text-anchor="middle">+KV</text>
+  <rect x="815" y="484" width="30" height="38" rx="6" class="dg-dim dg-dash-short"/>
+  <text x="830" y="507" class="dg-tiny" text-anchor="middle">6</text>
+  <line x1="850" y1="503" x2="888" y2="503" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="892" y="480" width="112" height="44" rx="10" class="dg-amber"/>
+  <text x="948" y="507" class="dg-label" text-anchor="middle">sample x₆</text>
+
+  <!-- Lane 3: decode step 2 -->
+  <rect x="26" y="552" width="988" height="82" rx="12" class="dg-panel-tint"/>
+  <rect x="40" y="568" width="76" height="50" rx="10" class="dg-pill-amber"/>
+  <text x="78" y="592" class="dg-badge-text-amber" text-anchor="middle">DECODE</text>
+  <text x="78" y="607" class="dg-tiny" text-anchor="middle">step 2</text>
+
+  <rect x="126" y="574" width="30" height="38" rx="6" class="dg-amber"/>
+  <text x="141" y="597" class="dg-chip-text" text-anchor="middle">x₆</text>
+  <line x1="160" y1="593" x2="286" y2="593" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="290" y="564" width="310" height="58" rx="10" class="dg-amber"/>
+  <text x="445" y="586" class="dg-label" text-anchor="middle">Decode step for x₆</text>
+  <text x="445" y="604" class="dg-text" text-anchor="middle">one new query attends the growing K/V cache</text>
+  <text x="445" y="618" class="dg-text" text-anchor="middle">cache grows by one position; repeat to EOS</text>
+  <line x1="602" y1="593" x2="630" y2="593" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="640" y="574" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="655" y="591" class="dg-chip-text" text-anchor="middle">1</text>
+  <text x="655" y="605" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="675" y="574" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="690" y="591" class="dg-chip-text" text-anchor="middle">2</text>
+  <text x="690" y="605" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="710" y="574" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="725" y="591" class="dg-chip-text" text-anchor="middle">3</text>
+  <text x="725" y="605" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="745" y="574" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="760" y="591" class="dg-chip-text" text-anchor="middle">4</text>
+  <text x="760" y="605" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="780" y="574" width="30" height="38" rx="6" class="dg-teal"/>
+  <text x="795" y="591" class="dg-chip-text" text-anchor="middle">5</text>
+  <text x="795" y="605" class="dg-tiny" text-anchor="middle">KV</text>
+  <rect x="815" y="574" width="30" height="38" rx="6" class="dg-amber"/>
+  <text x="830" y="591" class="dg-chip-text" text-anchor="middle">6</text>
+  <text x="830" y="605" class="dg-tiny" text-anchor="middle">+KV</text>
+  <line x1="850" y1="593" x2="888" y2="593" class="dg-arrow" marker-end="url(#d3-arrow)"/>
+
+  <rect x="892" y="570" width="112" height="44" rx="10" class="dg-amber"/>
+  <text x="948" y="597" class="dg-label" text-anchor="middle">sample x₇</text>
+
+  <text x="34" y="659" class="dg-small">The sampled token becomes the next step's input. Cached K and V are reused; q_t is computed fresh and never cached.</text>
+</svg>
+<div class="diagram-caption"><strong>Training in parallel vs. cached generation.</strong> Training runs one forward pass over the whole sequence and scores every shifted target at once. Inference processes the prompt once (prefill), then each decode step handles one token, appends its K/V to every layer's cache, and samples the next token.</div>
+</div>
 ```
 
 The KV cache size is

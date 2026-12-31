@@ -1,0 +1,302 @@
+/* Diagram cards and SVG styling for the study notes. */
+
+.diagram-card {
+  margin: 1.5rem 0 1.8rem;
+  padding: 1rem 1rem 0.8rem;
+  border: 1px solid #dbe4ee;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fbfdff 0%, #f6f9fc 100%);
+  box-shadow: 0 1px 2px rgba(15, 42, 67, 0.05);
+  overflow-x: auto;
+}
+
+.diagram-card svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 720px;
+  margin: 0 auto;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.diagram-caption {
+  margin-top: 0.7rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed #d5e0eb;
+  color: #4d5f73;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.diagram-caption strong {
+  color: #0f2a43;
+}
+
+/* SVG text hierarchy */
+.dg-title {
+  font-size: 17px;
+  font-weight: 700;
+  fill: #0f2a43;
+}
+
+.dg-subtitle {
+  font-size: 12.5px;
+  fill: #526173;
+}
+
+.dg-label {
+  font-size: 14px;
+  font-weight: 650;
+  fill: #102a43;
+}
+
+.dg-text {
+  font-size: 12.5px;
+  fill: #33475b;
+}
+
+.dg-small {
+  font-size: 11px;
+  fill: #5b6b7c;
+}
+
+.dg-tiny {
+  font-size: 10px;
+  fill: #64748b;
+}
+
+.dg-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  fill: #2b4257;
+}
+
+.dg-chip-text {
+  font-size: 11.5px;
+  font-weight: 650;
+  fill: #123a5c;
+}
+
+.dg-num {
+  font-size: 12px;
+  font-weight: 700;
+  fill: #ffffff;
+}
+
+/* SVG shape fills */
+.dg-white {
+  fill: #ffffff;
+  stroke: #9db4c8;
+  stroke-width: 1.5;
+}
+
+.dg-blue {
+  fill: #eaf4ff;
+  stroke: #3b82c4;
+  stroke-width: 1.5;
+}
+
+.dg-blue-soft {
+  fill: #f4f9ff;
+  stroke: #a9c9e8;
+  stroke-width: 1.4;
+}
+
+.dg-teal {
+  fill: #e9f7f1;
+  stroke: #2f9a6a;
+  stroke-width: 1.5;
+}
+
+.dg-green {
+  fill: #dff3e9;
+  stroke: #2f9a6a;
+  stroke-width: 1.5;
+}
+
+.dg-amber {
+  fill: #fff4e0;
+  stroke: #d9932b;
+  stroke-width: 1.5;
+}
+
+.dg-purple {
+  fill: #f2effc;
+  stroke: #7c68ba;
+  stroke-width: 1.5;
+}
+
+.dg-rose {
+  fill: #fdeeee;
+  stroke: #d66a6a;
+  stroke-width: 1.5;
+}
+
+.dg-rose-soft {
+  fill: #fff7f7;
+  stroke: #e7b5b5;
+  stroke-width: 1.4;
+}
+
+.dg-slate {
+  fill: #f1f5f9;
+  stroke: #94a3b8;
+  stroke-width: 1.5;
+}
+
+.dg-dim {
+  fill: #f7f9fb;
+  stroke: #cbd5e1;
+  stroke-width: 1.4;
+}
+
+.dg-dark {
+  fill: #173b5c;
+  stroke: #173b5c;
+  stroke-width: 1.5;
+}
+
+.dg-pill {
+  fill: #e8f1fb;
+  stroke: none;
+}
+
+.dg-pill-teal {
+  fill: #dff3e9;
+  stroke: none;
+}
+
+.dg-pill-amber {
+  fill: #fcebd2;
+  stroke: none;
+}
+
+.dg-pill-purple {
+  fill: #ebe6f9;
+  stroke: none;
+}
+
+.dg-pill-rose {
+  fill: #fae2e2;
+  stroke: none;
+}
+
+.dg-pill-slate {
+  fill: #e9eff5;
+  stroke: none;
+}
+
+/* SVG lines and arrows */
+.dg-arrow {
+  stroke: #5d7389;
+  stroke-width: 1.7;
+  fill: none;
+}
+
+.dg-arrow-blue {
+  stroke: #3b82c4;
+  stroke-width: 1.7;
+  fill: none;
+}
+
+.dg-arrow-green {
+  stroke: #2f9a6a;
+  stroke-width: 1.7;
+  fill: none;
+}
+
+.dg-arrow-amber {
+  stroke: #c98526;
+  stroke-width: 1.7;
+  fill: none;
+}
+
+.dg-arrow-gray {
+  stroke: #94a3b8;
+  stroke-width: 1.7;
+  fill: none;
+}
+
+.dg-arrow-thin {
+  stroke: #7a8fa4;
+  stroke-width: 1.3;
+  fill: none;
+}
+
+.dg-dash {
+  stroke-dasharray: 6 4;
+}
+
+.dg-dash-short {
+  stroke-dasharray: 3 3;
+}
+
+.dg-guide {
+  stroke: #b8c7d6;
+  stroke-width: 1;
+  fill: none;
+}
+
+.dg-panel {
+  fill: #ffffff;
+  stroke: #d6e1ec;
+  stroke-width: 1.4;
+}
+
+.dg-panel-tint {
+  fill: #f8fbfe;
+  stroke: #d6e1ec;
+  stroke-width: 1.4;
+}
+
+.dg-divider {
+  stroke: #d6e1ec;
+  stroke-width: 1.4;
+  fill: none;
+}
+
+.dg-plus {
+  fill: #ffffff;
+  stroke: #3b82c4;
+  stroke-width: 1.7;
+}
+
+.dg-plus-text {
+  font-size: 17px;
+  font-weight: 700;
+  fill: #2f6fa8;
+}
+
+.dg-badge-text {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  fill: #1b4f7a;
+}
+
+.dg-badge-text-teal {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  fill: #155c3c;
+}
+
+.dg-badge-text-amber {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  fill: #6b4710;
+}
+
+.dg-badge-text-purple {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  fill: #3d2f6b;
+}
+
+.dg-hl {
+  fill: #fff3c4;
+  stroke: #d99a1f;
+  stroke-width: 1.8;
+}

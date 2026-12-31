@@ -57,6 +57,7 @@ format:
     html-math-method: mathjax
     mermaid:
       theme: neutral
+    css: styles.css
     link-external-newwindow: true
     link-external-icon: true
     citations-hover: true

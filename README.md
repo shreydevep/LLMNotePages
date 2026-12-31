@@ -1,6 +1,6 @@
 # LLM Note Pages
 
-Static study site for mathematical notes, code, Mermaid diagrams, and Colab notebooks. Built with [Quarto](https://quarto.org) and published on GitHub Pages.
+Static study site for mathematical notes, code, inline SVG diagrams, and Colab notebooks. Built with [Quarto](https://quarto.org) and published on GitHub Pages.
 
 This folder currently sits inside the career-ops checkout. Publish it from its **own public repository** (`shreydevep/LLMNotePages` is the path the Colab badge expects). A nested folder cannot be a GitHub Pages site, and Colab can only open notebooks from a public repo.
 
@@ -8,7 +8,7 @@ This folder currently sits inside the career-ops checkout. Publish it from its *
 
 - Quarto Markdown (`.qmd`) for notes
 - MathJax for LaTeX
-- Mermaid for flow diagrams
+- Custom inline SVG diagrams (and optional Mermaid) for architecture and process figures
 - Standard-library Python in `.ipynb`, opened in Colab via a badge
 - GitHub Actions workflow in `.github/workflows/publish.yml`
 

@@ -17,5 +17,5 @@ Hover over an internal link to see a preview of the target page. External links 
 | --- | --- |
 | Math | LaTeX between `$` or `$$` |
 | Code | Fenced blocks, plus a notebook under `notebooks/` |
-| Diagrams | A `mermaid` cell |
+| Diagrams | Inline SVG for architecture figures, or a `mermaid` cell |
 | Colab | An Open in Colab badge once the notebook is in a public GitHub repo |
